@@ -53,7 +53,7 @@ jobs:
           fi
           python -m pip install --quiet build twine
           python -m build
-          python -m twine upload --non-interactive dist/*
+          python -m twine upload --non-interactive --skip-existing dist/*
       - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
