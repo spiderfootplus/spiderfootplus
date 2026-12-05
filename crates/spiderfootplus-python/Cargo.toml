@@ -2,9 +2,9 @@
 name = "spiderfootplus-python"
 version.workspace = true
 edition.workspace = true
-publish = false
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
 description = "Runs legacy Python modules inside the Spiderfootplus engine"
 
@@ -14,7 +14,7 @@ default = []
 legacy = ["dep:pyo3"]
 
 [dependencies]
-spiderfootplus-core = { path = "../spiderfootplus-core" }
+spiderfootplus-core.workspace = true
 tokio.workspace = true
 async-trait.workspace = true
 anyhow.workspace = true

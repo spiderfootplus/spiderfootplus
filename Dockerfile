@@ -7,7 +7,7 @@
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p spiderfootplus-cli
+RUN cargo build --release --locked -p spiderfootplus
 
 FROM debian:bookworm-slim
 # ca-certificates is left unpinned on purpose: it must track Debian's updates.

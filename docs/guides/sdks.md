@@ -10,14 +10,13 @@ and read the grade, findings and events.
 | Package | `spiderfootplus-client` | `spiderfootplus-client` |
 | Runtime | Python 3.9+, standard library only | Node 18+, Bun or Deno; no dependencies |
 
-Neither is on PyPI or npm yet; install from a checkout of the repository:
-
 ```sh
-pip install ./sdks/python
-
-cd sdks/typescript && npm install && npm run build
-npm install /path/to/spiderfootplus/sdks/typescript   # in your project
+pip install spiderfootplus-client
+npm install spiderfootplus-client
 ```
+
+The SDKs are versioned apart from Spiderfootplus itself and released with an
+`sdk-v*` tag.
 
 ## Connecting
 

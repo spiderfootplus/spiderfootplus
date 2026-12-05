@@ -29,7 +29,7 @@ pub struct EventType {
     pub kind: EventKind,
 }
 
-static SEED: &str = include_str!("../../../data/event_types.json");
+static SEED: &str = include_str!(env!("SFP_EVENT_TYPES_JSON"));
 
 pub static EVENT_TYPES: Lazy<EventTypes> = Lazy::new(|| {
     let mut list: Vec<EventType> =

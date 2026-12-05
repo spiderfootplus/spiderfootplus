@@ -4,7 +4,7 @@
 #   scripts/package.sh <rust-target> [out-dir]
 #
 # Expects target/<rust-target>/release/spiderfootplus[.exe] to exist (cargo build
-# --release --target <rust-target> -p spiderfootplus-cli). Writes
+# --release --target <rust-target> -p spiderfootplus). Writes
 # <out-dir>/spiderfootplus-<rust-target>.tar.gz (or .zip on Windows) containing the
 # binary, LICENSE, NOTICE and README.md, and prints its path.
 set -euo pipefail

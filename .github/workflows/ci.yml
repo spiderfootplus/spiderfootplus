@@ -77,7 +77,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r modules/requirements.txt
-      - run: cargo build -p spiderfootplus-cli --features legacy --locked
+      - run: cargo build -p spiderfootplus --features legacy --locked
       - run: ./target/debug/spiderfootplus --legacy modules/legacy modules | tail -1
       - run: ./target/debug/spiderfootplus --legacy modules/legacy try sfp_email TARGET_WEB_CONTENT "a@example.com" --target example.com
       - run: python -I modules/tests/legacy_ports.py modules

@@ -1,0 +1,66 @@
+name: sdks-release
+
+# Publish the Python and TypeScript clients:
+#   git tag sdk-v0.1.0 && git push origin sdk-v0.1.0
+# The tag must match the version in sdks/python/pyproject.toml and
+# sdks/typescript/package.json. Needs the PYPI_API_TOKEN and NPM_TOKEN secrets.
+
+on:
+  push:
+    tags: ["sdk-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Tag matches both package versions
+        run: |
+          tag="${GITHUB_REF_NAME#sdk-v}"
+          py="$(sed -n 's/^version = "\(.*\)"/\1/p' sdks/python/pyproject.toml | head -1)"
+          ts="$(node -p 'require("./sdks/typescript/package.json").version')"
+          if [ "$tag" != "$py" ] || [ "$tag" != "$ts" ]; then
+            echo "::error::tag $tag, pyproject.toml $py, package.json $ts must all match"
+            exit 1
+          fi
+      - name: Test
+        run: |
+          python sdks/check_routes.py
+          (cd sdks/python && python -m unittest discover -s tests)
+          (cd sdks/typescript && npm ci && npm test)
+      - name: Publish to PyPI
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        working-directory: sdks/python
+        run: |
+          if [ -z "$TWINE_PASSWORD" ]; then
+            echo "::warning::PYPI_API_TOKEN is not set; skipping PyPI"
+            exit 0
+          fi
+          python -m pip install --quiet build twine
+          python -m build
+          python -m twine upload --non-interactive dist/*
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        working-directory: sdks/typescript
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN is not set; skipping npm"
+            exit 0
+          fi
+          npm publish --provenance --access public

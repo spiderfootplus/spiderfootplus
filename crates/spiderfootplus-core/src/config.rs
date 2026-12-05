@@ -170,7 +170,7 @@ mod tests {
     /// parse and must not change any default.
     #[test]
     fn the_starter_config_parses_and_keeps_the_defaults() {
-        let starter = include_str!("../../../spiderfootplus.example.yaml");
+        let starter = include_str!(env!("SFP_EXAMPLE_CONFIG"));
         let cfg: GlobalConfig = serde_yaml::from_str(starter).expect("starter config parses");
         let def = GlobalConfig::default();
         assert_eq!(cfg.database, def.database);

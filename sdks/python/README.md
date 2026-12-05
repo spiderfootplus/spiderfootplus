@@ -4,7 +4,7 @@ A typed Python client for the [Spiderfootplus](https://spiderfootplus.com) REST
 API, the one `spiderfootplus serve` exposes. Standard library only; Python 3.9+.
 
 ```sh
-pip install ./sdks/python        # from a checkout of the repository
+pip install spiderfootplus-client
 ```
 
 ```python

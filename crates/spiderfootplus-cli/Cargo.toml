@@ -1,12 +1,15 @@
 [package]
-name = "spiderfootplus-cli"
+name = "spiderfootplus"
 version.workspace = true
 edition.workspace = true
-publish = false
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
-description = "Spiderfootplus command line and server"
+description = "OSINT and attack-surface scanner: command line, REST API, web UI and MCP server"
+readme = "../../README.md"
+keywords = ["osint", "recon", "attack-surface", "security", "mcp"]
+categories = ["command-line-utilities", "network-programming"]
 
 [[bin]]
 name = "spiderfootplus"
@@ -17,11 +20,11 @@ default = []
 legacy = ["spiderfootplus-python/legacy"]
 
 [dependencies]
-spiderfootplus-core = { path = "../spiderfootplus-core" }
-spiderfootplus-modules = { path = "../spiderfootplus-modules" }
-spiderfootplus-templates = { path = "../spiderfootplus-templates" }
-spiderfootplus-api = { path = "../spiderfootplus-api" }
-spiderfootplus-python = { path = "../spiderfootplus-python" }
+spiderfootplus-core.workspace = true
+spiderfootplus-modules.workspace = true
+spiderfootplus-templates.workspace = true
+spiderfootplus-api.workspace = true
+spiderfootplus-python.workspace = true
 tokio.workspace = true
 clap.workspace = true
 clap_complete = "4"
