@@ -1,0 +1,10 @@
+target
+.git
+*.db
+*.db-wal
+*.db-shm
+report-*.html
+ui/node_modules
+ui/dist
+dist
+website

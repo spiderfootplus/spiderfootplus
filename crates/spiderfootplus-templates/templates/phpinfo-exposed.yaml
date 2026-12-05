@@ -1,0 +1,17 @@
+id: phpinfo-exposed
+info:
+  name: phpinfo() page exposed
+  severity: medium
+  tags: [exposure, php]
+http:
+  - method: GET
+    path: ["/phpinfo.php", "/info.php", "/php_info.php"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["PHP Version", "<title>phpinfo()"]
+        condition: and

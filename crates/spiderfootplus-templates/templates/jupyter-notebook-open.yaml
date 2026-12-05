@@ -1,0 +1,20 @@
+id: jupyter-notebook-open
+info:
+  name: Jupyter Notebook/Lab exposed without authentication
+  severity: high
+  description: >
+    A Jupyter Notebook or Lab interface is reachable without a login. Jupyter runs
+    arbitrary code by design, so an open instance is effectively remote code execution
+    on the host; it must sit behind authentication and not face the internet.
+  tags: [exposure, jupyter, rce, misconfig]
+http:
+  - method: GET
+    path: ["/tree", "/lab"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Jupyter", "notebook"]
+        condition: and

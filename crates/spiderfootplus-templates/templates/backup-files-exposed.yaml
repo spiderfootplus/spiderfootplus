@@ -1,0 +1,16 @@
+id: backup-files-exposed
+info:
+  name: Backup or archive file exposed
+  severity: high
+  tags: [exposure, backup]
+http:
+  - method: GET
+    path: ["/backup.zip", "/backup.tar.gz", "/www.zip", "/site.zip", "/database.sql", "/dump.sql", "/db.sql"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: header
+        words: ["application/zip", "application/gzip", "application/octet-stream", "application/x-sql", "application/sql"]

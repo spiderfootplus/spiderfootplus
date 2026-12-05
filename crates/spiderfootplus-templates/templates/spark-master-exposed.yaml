@@ -1,0 +1,20 @@
+id: spark-master-exposed
+info:
+  name: Apache Spark master UI exposed
+  severity: high
+  description: >
+    An Apache Spark master answers /json/ unauthenticated, exposing workers, running
+    applications and cluster resources. Spark's standalone master has no authentication
+    by default and application submission can lead to code execution on workers.
+  tags: [exposure, spark, bigdata, misconfig, unauth]
+http:
+  - method: GET
+    path: ["/json/"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"aliveworkers"', '"coresused"', '"activeapps"']
+        condition: and

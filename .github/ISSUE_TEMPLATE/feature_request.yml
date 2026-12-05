@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a module, check, or improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: The use case or gap you've hit.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What you'd like Spiderfootplus to do. For a new data source, note whether it needs an API key and its rate limits / terms.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: detect-only
+    attributes:
+      label: Scope
+      options:
+        - label: This feature is detect-only / defensive and does not primarily enable unauthorised access or exploitation.
+          required: true

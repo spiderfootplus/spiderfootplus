@@ -1,0 +1,18 @@
+id: laravel-telescope-exposed
+info:
+  name: Laravel Telescope exposed
+  severity: high
+  tags: [exposure, laravel, misconfig]
+http:
+  - method: GET
+    path: ["/telescope/requests", "/telescope"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Telescope", "laravel"]
+        condition: and
+        case_insensitive: true

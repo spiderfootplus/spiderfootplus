@@ -1,0 +1,2 @@
+https://services.nvd.nist.gov/rest/json/cves/2.0?cpeName=cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*&resultsPerPage=100
+Trimmed to CVE-2021-23017 and CVE-2023-44487, their nginx cpeMatch entries, CVSS v3.1 and two references.

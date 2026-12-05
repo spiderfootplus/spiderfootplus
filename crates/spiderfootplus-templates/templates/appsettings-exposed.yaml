@@ -1,0 +1,17 @@
+id: appsettings-exposed
+info:
+  name: Exposed appsettings.json
+  severity: medium
+  description: An ASP.NET Core appsettings.json is served, which often carries connection strings and API keys.
+  tags: [exposure, config, aspnet]
+http:
+  - method: GET
+    path: ["/appsettings.json"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["ConnectionStrings", "Logging", "AllowedHosts"]
+        condition: or

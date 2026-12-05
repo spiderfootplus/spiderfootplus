@@ -1,0 +1,28 @@
+id: cookie_no_httponly
+version: 1
+meta:
+  name: Cookie set without HttpOnly
+  description: >
+    A cookie is set without the HttpOnly attribute, so page scripts can read
+    it. For a session or sign-in cookie that makes token theft easier if the
+    site ever has a cross-site scripting flaw. Set HttpOnly on any cookie that
+    client-side JavaScript does not need to read.
+  risk: LOW
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: TARGET_WEB_COOKIE
+      - method: exact
+        field: module
+        value: http_probe
+      - method: regex
+        field: data
+        value: not (?i).*httponly
+aggregation:
+  field: entity.data
+analysis:
+  - method: threshold
+    field: type
+    minimum: 1
+headline: "Cookie set without HttpOnly: {entity.data}"

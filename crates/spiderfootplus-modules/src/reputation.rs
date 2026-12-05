@@ -1,0 +1,260 @@
+//! Reputation / threat-intel: checks the target's domain, subdomains and IPs
+//! against public blocklists and threat feeds (malware, phishing, spam/hijacked
+//! netblocks). A listing is high-signal domain intel — it answers "is this domain
+//! or host known-bad" for due-diligence and investigation.
+//!
+//! Feeds are fetched once per scan and cached. Each feed URL is configurable, so a
+//! feed that is down or moved can be swapped without a code change, and a feed that
+//! fails simply degrades (the others still apply). Nothing is sent to the target.
+
+use crate::module_meta;
+use async_trait::async_trait;
+use once_cell::sync::Lazy;
+use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
+use spiderfootplus_templates::Severity;
+use std::collections::HashSet;
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use tokio::sync::OnceCell;
+
+/// A parsed IPv4 CIDR block, for netblock membership tests.
+#[derive(Clone, Copy)]
+struct Cidr {
+    base: u32,
+    mask: u32,
+}
+
+/// Parse `1.2.3.0/24` into a CIDR. IPv6 blocks are ignored (returns None).
+fn parse_cidr(s: &str) -> Option<Cidr> {
+    let s = s.trim();
+    let (ip, prefix) = s.split_once('/')?;
+    let addr: Ipv4Addr = ip.trim().parse().ok()?;
+    let p: u32 = prefix.trim().parse().ok()?;
+    if p > 32 {
+        return None;
+    }
+    let mask = if p == 0 { 0 } else { u32::MAX << (32 - p) };
+    Some(Cidr {
+        base: u32::from(addr) & mask,
+        mask,
+    })
+}
+
+fn ip_in_cidr(ip: Ipv4Addr, c: &Cidr) -> bool {
+    (u32::from(ip) & c.mask) == c.base
+}
+
+/// Fetch a feed body (first `maxbytes`), or None if the URL is empty/unset or the
+/// request fails — a missing feed just means that source doesn't apply.
+async fn fetch_feed(ctx: &ModuleCtx, url: Option<&str>, maxbytes: usize) -> Option<String> {
+    let url = url.filter(|u| !u.is_empty())?;
+    match ctx.http.get_cached(url).await {
+        Ok(r) if r.status < 400 => Some(r.body.chars().take(maxbytes).collect()),
+        _ => None,
+    }
+}
+
+/// Pull the host out of a feed line that may be a full URL, a `host:port`, or a
+/// bare host. Comment and empty lines return None.
+fn host_of(line: &str) -> Option<String> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let host = if line.contains("://") {
+        url::Url::parse(line).ok()?.host_str()?.to_string()
+    } else {
+        // "host/path" or "host:port" or bare host
+        line.split(['/', ':', '?'])
+            .next()
+            .unwrap_or(line)
+            .to_string()
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() || !host.contains('.') {
+        None
+    } else {
+        Some(host)
+    }
+}
+
+#[derive(Default)]
+struct Feeds {
+    malware_hosts: HashSet<String>,
+    phishing_hosts: HashSet<String>,
+    malware_ips: HashSet<Ipv4Addr>,
+    spam_netblocks: Vec<Cidr>,
+}
+
+pub struct Reputation {
+    feeds: Arc<OnceCell<Feeds>>,
+}
+
+impl Default for Reputation {
+    fn default() -> Self {
+        Self {
+            feeds: Arc::new(OnceCell::new()),
+        }
+    }
+}
+
+static META: Lazy<ModuleMeta> = Lazy::new(|| {
+    module_meta! {
+        name: "reputation",
+        summary: "Check the domain, its hosts and IPs against public malware, phishing and spam blocklists",
+        categories: ["Reputation Systems"],
+        use_cases: [UseCase::Footprint, UseCase::Investigate, UseCase::Passive],
+        flags: ["slow"],
+        watched: ["DOMAIN_NAME", "INTERNET_NAME", "IP_ADDRESS"],
+        produced: ["MALICIOUS_INTERNET_NAME", "MALICIOUS_IPADDR", "BLACKLISTED_IPADDR", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM"],
+        options: [
+            ("malware_feed", "https://urlhaus.abuse.ch/downloads/text_online/", "Feed of known-malware URLs (hosts are extracted)"),
+            ("phishing_feed", "https://openphish.com/feed.txt", "Feed of known-phishing URLs (hosts are extracted)"),
+            ("malware_ip_feed", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "Feed of known-malware IP addresses"),
+            ("spam_netblock_feed", "https://www.spamhaus.org/drop/drop.txt", "Feed of spam / hijacked netblocks (CIDR)"),
+            ("maxbytes", "16777216", "Maximum bytes to read from any one feed")
+        ],
+        source: "Public threat-intelligence feeds"
+    }
+});
+
+impl Reputation {
+    async fn load(&self, ctx: &ModuleCtx) -> &Feeds {
+        self.feeds
+            .get_or_init(|| async {
+                let maxbytes = ctx.opt_usize("maxbytes", 16_777_216);
+                let mut f = Feeds::default();
+
+                if let Some(body) = fetch_feed(ctx, ctx.opt("malware_feed"), maxbytes).await {
+                    f.malware_hosts = body.lines().filter_map(host_of).collect();
+                }
+                if let Some(body) = fetch_feed(ctx, ctx.opt("phishing_feed"), maxbytes).await {
+                    f.phishing_hosts = body.lines().filter_map(host_of).collect();
+                }
+                if let Some(body) = fetch_feed(ctx, ctx.opt("malware_ip_feed"), maxbytes).await {
+                    f.malware_ips = body
+                        .lines()
+                        .filter(|l| !l.trim_start().starts_with('#'))
+                        .filter_map(|l| l.trim().parse::<Ipv4Addr>().ok())
+                        .collect();
+                }
+                if let Some(body) = fetch_feed(ctx, ctx.opt("spam_netblock_feed"), maxbytes).await {
+                    f.spam_netblocks = body
+                        .lines()
+                        .filter(|l| !l.trim_start().starts_with(['#', ';']))
+                        .filter_map(|l| parse_cidr(l.split(';').next().unwrap_or(l)))
+                        .collect();
+                }
+                f
+            })
+            .await
+    }
+
+    async fn finding(&self, ty: &str, data: String, sev: Severity, ctx: &ModuleCtx, src: &Event) {
+        if !ctx.first_time(format!("{ty}|{data}")) {
+            return;
+        }
+        // The typed intel event…
+        ctx.emit(ty, data.clone(), src).await;
+        // …plus a finding so it lands in the report and affects the grade.
+        let msg = format!("[reputation] {data}");
+        let ev = Event::new(ctx.scan_id, sev.event_type(), msg, "reputation", Some(src))
+            .with_risk(sev.risk());
+        ctx.emit_event(ev).await;
+    }
+}
+
+#[async_trait]
+impl Module for Reputation {
+    fn meta(&self) -> &ModuleMeta {
+        &META
+    }
+
+    async fn handle(&self, event: &Event, ctx: &ModuleCtx) -> anyhow::Result<()> {
+        let feeds = self.load(ctx).await;
+        let val = event.data.trim().to_ascii_lowercase();
+
+        if event.event_type == "IP_ADDRESS" {
+            let Ok(ip) = val.parse::<Ipv4Addr>() else {
+                return Ok(());
+            };
+            if feeds.malware_ips.contains(&ip) {
+                self.finding(
+                    "MALICIOUS_IPADDR",
+                    format!("{ip} is on a known-malware IP blocklist"),
+                    Severity::High,
+                    ctx,
+                    event,
+                )
+                .await;
+            }
+            if feeds.spam_netblocks.iter().any(|c| ip_in_cidr(ip, c)) {
+                self.finding(
+                    "BLACKLISTED_IPADDR",
+                    format!("{ip} falls in a listed spam / hijacked netblock"),
+                    Severity::Medium,
+                    ctx,
+                    event,
+                )
+                .await;
+            }
+            return Ok(());
+        }
+
+        // DOMAIN_NAME / INTERNET_NAME → host reputation.
+        let host = val.trim_end_matches('.').to_string();
+        if host.is_empty() {
+            return Ok(());
+        }
+        if feeds.malware_hosts.contains(&host) {
+            self.finding(
+                "MALICIOUS_INTERNET_NAME",
+                format!("{host} is on a known-malware host blocklist"),
+                Severity::High,
+                ctx,
+                event,
+            )
+            .await;
+        }
+        if feeds.phishing_hosts.contains(&host) {
+            self.finding(
+                "MALICIOUS_INTERNET_NAME",
+                format!("{host} is on a known-phishing host blocklist"),
+                Severity::High,
+                ctx,
+                event,
+            )
+            .await;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cidr_parse_and_match() {
+        let c = parse_cidr("192.168.1.0/24").unwrap();
+        assert!(ip_in_cidr("192.168.1.55".parse().unwrap(), &c));
+        assert!(!ip_in_cidr("192.168.2.1".parse().unwrap(), &c));
+        let c2 = parse_cidr("10.0.0.0/8").unwrap();
+        assert!(ip_in_cidr("10.255.3.9".parse().unwrap(), &c2));
+        assert!(parse_cidr("2001:db8::/32").is_none()); // IPv6 ignored
+        assert!(parse_cidr("nonsense").is_none());
+    }
+
+    #[test]
+    fn host_extraction_from_feed_lines() {
+        assert_eq!(
+            host_of("http://bad.example.com/malware.exe"),
+            Some("bad.example.com".into())
+        );
+        assert_eq!(host_of("evil.test:8080/x"), Some("evil.test".into()));
+        assert_eq!(host_of("phish.test"), Some("phish.test".into()));
+        assert_eq!(host_of("# comment"), None);
+        assert_eq!(host_of(""), None);
+        assert_eq!(host_of("localhost"), None); // no dot — not a real host
+    }
+}

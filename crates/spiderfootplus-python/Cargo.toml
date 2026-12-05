@@ -1,0 +1,25 @@
+[package]
+name = "spiderfootplus-python"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Runs legacy Python modules inside the Spiderfootplus engine"
+
+[features]
+default = []
+# Embed a Python interpreter and load modules/legacy/sfp_*.py.
+legacy = ["dep:pyo3"]
+
+[dependencies]
+spiderfootplus-core = { path = "../spiderfootplus-core" }
+tokio.workspace = true
+async-trait.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+pyo3 = { version = "0.30", features = ["auto-initialize"], optional = true }

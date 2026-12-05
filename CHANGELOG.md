@@ -1,0 +1,478 @@
+# Changelog
+
+All notable changes to this project are documented here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Changed
+- The project's home is now the `spiderfootplus` organization:
+  <https://github.com/spiderfootplus/spiderfootplus>, starting with a fresh
+  history. Links, the install scripts' default download repo, the GitHub
+  Action reference and the Docker image name
+  (`ghcr.io/spiderfootplus/spiderfootplus`) now use it. Releases up to 0.9.0
+  were published from the earlier repository.
+
+### Removed
+- The Better Spider compatibility names. The `bspider` command, `BSPIDER_*`
+  environment variables, a `better-spider.db` database and a `better-spider`
+  configuration folder are no longer picked up, and the install scripts no
+  longer accept `bspider-*` archives or add a `bspider` alias. Rename an old
+  `better-spider.db` to `spiderfootplus.db`, move the `better-spider` config
+  folder to `spiderfootplus` (to keep saved API keys and profiles), and use
+  `SPIDERFOOTPLUS_*` variables.
+
+## [0.9.0] - 2026-12-04
+
+### Added
+- `spiderfootplus feedback [bug|idea|question|security]` opens the GitHub bug
+  report form with your version and platform filled in, the feature request
+  form, Discussions, or the private security advisory form. It prints the
+  link too (`--print` only prints it). Nothing is sent until you submit.
+  `--help` and the welcome screen point to it.
+- `spiderfootplus` with no command prints a short welcome with the first
+  commands to run, instead of a usage error.
+- `scan --as <kind>` and `watch --as <kind>` read a target as a username,
+  person's name or any other kind, and the `kind:value` form does the same
+  anywhere a target is typed (`username:jsmith`, `name:Jane Doe`), including
+  the API and MCP. Before, usernames and names needed literal quote marks,
+  which PowerShell strips. A target that is not recognised says what it
+  probably is and how to mark it.
+- `GET /api/targets/classify?q=` (`classify` in the SDKs) says how a target
+  would be read. The web UI's
+  New scan page uses it to show the kind as you type, with a "Read as" choice,
+  examples, and a word for someone with no scans yet.
+- `cloud login` signs in through the browser: it prints a code, opens
+  spiderfootplus.com, and receives a token once you approve there. `--paste`
+  keeps the old way for machines without a browser; it is also used when the
+  site does not offer browser sign-in.
+- `serve` prints a sign-in link (`…/#token=…`) that signs the browser in, and
+  keeps its token in the key store so the browser stays signed in across
+  restarts. `--new-token` replaces it.
+- After a scan, modules skipped for want of an API key are named, with the
+  `keys set` command to add one. `modules --needs-key` lists the modules that
+  take a key, their data source, and which have one.
+- `--server` works for `scans`, `show`, `report`, `dossier`, `summarize`,
+  `events`, `export`, `diff`, `delete`, `resume` and `keys`: they use the server's scans
+  and keys instead of this machine's. Before, only `scan` and `modules` did,
+  and the others quietly read the local database. `correlate` says it runs
+  where the database is, and `try`, `health` and `cloud` say they use this
+  machine when `--server` is typed.
+- `--json` on `show`, `types`, `rules`, `templates`, `profiles list`,
+  `keys list`, `cloud list` and `cloud whoami`; `scan --json` and
+  `report --json` are short for `-o json`.
+- Each command's `--help` ends with examples, and the options every command
+  takes are listed under "Global options". The CLI conventions page lists the
+  exit codes and what goes to stdout and stderr.
+- Web UI: "Copy CLI command" on the scan page copies the `spiderfootplus scan`
+  command that repeats the scan; if the browser blocks the clipboard, the
+  command is shown selected to copy by hand.
+- Web UI: "Scan again" on a finished, stopped or failed scan starts a new scan
+  of the same target with the same modules.
+- Web UI: the events and findings filters are kept in the page address, so a
+  filtered view can be bookmarked or shared, and Back and Forward step through
+  filter changes.
+- Web UI: a "Skip to content" link, and a screen-reader status line that
+  announces when a scan starts, finishes, fails or is stopped, and when the
+  connection to the server is lost or restored.
+- Web UI: the graph has a text summary of its nodes and links by type, a "Show
+  as list" view that shows the same graph as a table, and keyboard controls to
+  pan, zoom and fit.
+- Named API tokens for `serve`, read-only unless you say otherwise: a
+  read-only token can look at scans, events and reports but not start,
+  change or delete anything. They are made and revoked with the server's own
+  token (`/api/tokens`) and show when they were last used.
+- `GET /api/server`: what the server runs with (version, database, proxy
+  with any password hidden, modules with keys, scans, monitors, tokens, when
+  the data sources were last checked).
+- Monitors keep a history of their runs (`GET /api/monitors/{id}/runs`) and
+  can send a signed test alert to their webhook
+  (`POST /api/monitors/{id}/test`).
+- Health checks are kept in the database, so the last one, and when it ran,
+  survives a restart; `spiderfootplus health` on the same database counts too.
+- The Python and TypeScript SDKs cover all of these: `server`, `tokens`,
+  `create_token` / `createToken`, `delete_token` / `deleteToken`,
+  `monitor_runs` / `monitorRuns` and `test_monitor` / `testMonitor`.
+- Web UI: a read-only token gets a "Read-only" badge in the header and no
+  write actions (new scan, stop, delete, scan again, keys, monitor changes,
+  token management); each place says why.
+- Web UI: Settings → Server shows the version and uptime, address, whether a
+  token is required, database, proxy, modules with keys, scans, monitors,
+  tokens and when the data sources were last checked.
+- Web UI: Settings → Access tokens lets the server's own token make (read-only
+  by default), list and revoke named tokens; a new token is shown once, with
+  copy and how to use it.
+- Web UI: monitors have a run history, a "Test alert" button and an Edit
+  dialog for name, schedule, webhook, signing secret, alert level and enabled.
+- Web UI: Data source health says when the sources were last checked.
+- `GET /api/server` returns `caller` (`admin`, `full`, `read_only` or `open`);
+  both SDKs include it.
+
+### Changed
+- The config file is found without `-c`: `./spiderfootplus.yaml`, else the one
+  `init` now writes to your configuration folder. `config` says which file is
+  in use.
+- Scans are stored in one database in your data folder
+  (`SPIDERFOOTPLUS_DATA_DIR`, else e.g. `~/.local/share/spiderfootplus`), so
+  every folder sees the same scans. A `spiderfootplus.db` already in the
+  current folder keeps being used. The Docker image keeps it in `/data`.
+- The starter config no longer sets the database path, the legacy-modules
+  folder (which warned on every command in a standard build) or module
+  overrides; they are commented examples, so it changes no default.
+- `keys set` checks the module takes a key (`--force` stores it anyway),
+  refuses the store's own names such as `cloud`, and warns when the key is
+  typed on the command line. The Cloud token no longer shows in `keys list`
+  or counts as an API key.
+- `-q` leaves out the banner, the live panel, the summary, the OPSEC note and
+  the hints, so only errors and results (findings and the one-line result)
+  remain.
+- The live panel shows how many of the scan's modules have found something
+  (`7/22 modules`), and keeps room for all of them, so a scan of more than 22
+  modules no longer pushes the panel out of shape.
+- Log messages written while the live panel was drawing are printed after it
+  (the first ten, and how many more) instead of being dropped.
+- `--legacy` is hidden from `--help` in builds without legacy-module support.
+- `cloud login` says so when the account already has as many CLI tokens as it
+  may, and keeps waiting while you revoke one.
+- Web UI: the event details panel and all dialogs move keyboard focus inside,
+  keep Tab within them, close with Escape and return focus to where it was.
+- Web UI: every search box, menu and icon button has an accessible name, and
+  the scan list is no longer read out on every refresh.
+- Web UI: the reduced-motion setting now also stops spinners, the progress
+  bar, transitions and the graph animation.
+- Web UI: large and running scans stay responsive: the Events view and the
+  graph update while a scan runs without a reload, the graph only redraws when
+  something changes and never in a hidden tab, and a graph of tens of
+  thousands of events opens almost at once.
+- The Cloud guide says what the site's administrators see now: targets masked
+  unless revealed (each reveal is logged), and that they can suspend an account.
+
+### Deprecated
+- `report -b` (use `--brief`) and `providers -f` (use `--free`): elsewhere
+  `-b` is `serve --bind` and `-f` is `scan --targets-file`. They still work,
+  with a note, and will be removed in a later release.
+
+### Fixed
+- Resuming a scan of a username or person's name failed ("cannot parse stored
+  target"), and a monitor on one failed from its second run: names and
+  usernames are now read back with their kind.
+- Web UI: a stored API key's hint showed as `â€¢â€¢â€¢â€¢abcd` instead of
+  `••••abcd`.
+- Web UI: a scan that was stopping froze on "stopping" and offered Delete and
+  Save to account, which the server refuses until the scan ends. The page now
+  keeps updating until the scan has ended, and shows those buttons only then.
+- Web UI: when the live event stream dropped, the Overview kept saying
+  "streaming". It now reconnects (1 s, 2 s, 4 s … up to 15 s apart) and says
+  "reconnecting…" meanwhile.
+- Web UI: removing a data-source key asks for confirmation first.
+- `-o` takes only the formats each command supports; a typo such as `-o jsn`
+  is now an error listing them, instead of falling back to the default.
+- A `-c` / `SPIDERFOOTPLUS_CONFIG` path that does not exist is now an error
+  (except for `init` and `config --init`, which create it), instead of
+  silently running with the defaults. A config file that does not parse names
+  the file.
+- `scan --push` exits with an error when an upload fails (the scan is still
+  stored locally) and prints the `cloud push` command to retry; it used to
+  exit 0.
+- Docs: the quick start's `export` example used flags that fail, and said
+  `-m` adds dependencies (it does not); `-f` is `--targets-file` or `--free`,
+  not `--format`; the Cloud guide now says what the site's administrators can
+  see.
+- A closed pipe (`spiderfootplus events last | head`) ends the command
+  quietly on Windows too, instead of with a panic.
+- On Windows consoles that do not interpret ANSI escape codes by themselves,
+  colours and the live panel showed as raw codes. The CLI now turns them on,
+  and prints plain text where it cannot.
+- `keys rm sfp_shodan` removes the `shodan` key, as `keys set sfp_shodan`
+  stores it.
+- Web UI: faint text and error messages now meet the WCAG AA contrast ratio in
+  both themes.
+- A monitor whose scan could not start tried again every 30 seconds; it now
+  waits for its next interval, and the failure shows in its history.
+
+### Security
+- `serve --no-auth` is refused unless the server listens on 127.0.0.1, ::1 or
+  localhost.
+- The API token is compared in constant time, and a token in the URL
+  (`?token=`) is only accepted by the live event stream, which a browser's
+  EventSource cannot send a header to. Anywhere else a token in a URL ends up
+  in logs and browser history.
+
+## [0.8.0] - 2026-12-04
+
+### Added
+- A much richer MCP server (`spiderfootplus mcp`). New tools: `scan_status`,
+  `stop_scan`, `explain_finding` (a finding's rule, meaning and evidence),
+  `events` (the raw data, by type or text), `diff` (what changed since the last
+  scan) and `profiles`. `findings` are numbered and filter by severity,
+  `list_scans` filters by target, and the scan and findings tools return
+  structured JSON. Scan reports and findings are MCP resources, and three
+  prompts (`assess_attack_surface`, `whats_changed`, `triage_findings`)
+  package common work. `spiderfootplus mcp config [client]` prints the setup
+  snippet for Claude Code, Claude Desktop, Cursor, VS Code and Codex.
+- Per-module statistics for every scan (events handled, errors, time spent,
+  slowest handler): `GET /api/scans/{id}/stats`, live while the scan runs, and
+  in the CLI's module health.
+- The live event stream sends a `resync` frame when a client falls behind,
+  and the web UI then reloads, instead of silently missing events.
+- `cargo test --release -p spiderfootplus-core --test bench -- --ignored --nocapture`
+  runs the engine, correlation and storage benchmarks.
+- SARIF 2.1.0 export (`export -o sarif`, `scan --out findings.sarif`): each
+  finding is a SARIF result with its rule, description, link, severity
+  (`security-severity` for GitHub) and a stable fingerprint, for GitHub code
+  scanning and other SARIF tools.
+- `scan --fail-on critical|high|medium|low|info` exits with code 5 when a
+  finding of that severity or worse turns up, to gate CI pipelines.
+- The repository is a GitHub Action (`uses: osintambition/spiderfootplus@…`):
+  installs a release, scans, writes SARIF, fails per `fail-on`, and reports
+  the grade in the job summary. Guide: `docs/guides/ci.md`.
+- `spiderfootplus summarize`: a plain-language executive brief of a scan
+  (posture, what to fix first and why, the exposed surface, next steps),
+  written by Claude with your own Anthropic API key. Opt-in; `--dry-run`
+  shows exactly what would be sent. See `docs/guides/summarize.md`.
+- Python and TypeScript SDKs for the REST API (`sdks/python`,
+  `sdks/typescript`): a method for every route, plus `wait`, paged event
+  iteration and the live event stream. No runtime dependencies. CI checks
+  that every route in `openapi.yaml` has a method in both. See
+  `docs/guides/sdks.md`.
+
+### Changed
+- MCP: requests run concurrently, so a running scan no longer blocks other
+  calls. `scan` sends progress notifications, stops its scan when the call is
+  cancelled, and returns the scan id after `wait_secs` (default 240) instead
+  of running into client time-outs. Scans an agent started are stopped
+  cleanly when it disconnects. The server negotiates the protocol version
+  (2024-11-05 to 2025-11-25) instead of echoing whatever the client asks for.
+- **Faster scans.** A module now handles several events at once (up to 8 by
+  default, set with `module_concurrency`), where before each module worked
+  through its queue one event at a time. Modules that call a rate-limited
+  service, or already fan out inside one handler (port sweeps, brute force),
+  keep to 1 or 2. On the synthetic benchmark a 400-host scan finishes in 4.2s
+  instead of 31.5s.
+- The engine's dispatcher never waits on a module's queue, so one slow module
+  no longer holds up the others, and a busy scan can no longer deadlock between
+  a full module queue and a full event bus. A small scan ends as soon as its
+  last handler finishes instead of on the next half-second tick.
+- Requests to one host are capped across all modules (`per_host_limit`,
+  default 4) for every request, including the ones that previously skipped the
+  cap. A data source that answers 429 or 503 is asked again after its
+  `Retry-After` (`http_retries`, default 2), and response bodies are read up
+  to `max_body_bytes` (10 MB).
+- Correlation rules are compiled once and run against an index of events by
+  type, in parallel: 50,000 events take 0.23s instead of 3.7s, with the same
+  findings.
+- Storage: one writer connection and a pool of read-only connections, events
+  written in multi-row batches (2.6x the insert rate), each scan keeps its
+  event count (listing scans no longer counts every event row: 0.4ms instead
+  of 81ms for 160,000 events), and new indexes for event pages and diffs. An
+  existing database is upgraded in place the first time it is opened.
+- The minimum supported Rust version is now **1.89** (was 1.80). The locked
+  dependencies (uuid, tokio, clap, time, and rand 0.10 through quinn) already
+  needed it, so building from source on 1.80 had stopped working; the CI job
+  meant to catch this was running stable Rust. It now runs 1.89.
+- CI runs clippy on tests and benches too (`--all-targets`).
+
+### Fixed
+- Modules kept what they had already looked up, and how much they had fetched,
+  for the life of the process. In `spiderfootplus serve` (and so for every
+  monitor) a second scan skipped whatever an earlier scan had seen, fetch caps
+  stayed spent, and `origin_discovery` compared every later target with the
+  first target's site. That state now belongs to each scan.
+- A module handler that panicked left the scan running forever; it is now
+  logged as a module error and the scan carries on.
+- `scan --stream` with piped or JSON/CSV output could drop rows when it fell
+  behind a fast scan; missed rows are now printed from the database at the end.
+
+## [0.7.0] - 2026-12-04
+
+### Added
+- **Spiderfootplus Cloud**: keep scan results in your account on
+  spiderfootplus.com and browse them there (grade, findings with evidence,
+  events, and what changed between runs). `spiderfootplus cloud login`
+  stores a token made on the account page; `cloud push`, `scan --push`,
+  `watch --push` and the web UI's **Save to account** upload a scan;
+  `cloud list` and `cloud whoami` show what is stored. Scans are stored
+  encrypted and private to the account; nothing is uploaded unless you push
+  it. See `docs/guides/cloud.md`.
+- **Monitors**: `spiderfootplus serve` re-scans targets on a schedule (hourly
+  to weekly), compares each run with the last, and alerts on change. Set them
+  up on the web UI's new Monitoring page or with `/api/monitors`.
+- Change alerts in the format of their destination: Slack incoming webhooks
+  get a Slack message, Discord webhooks an embed coloured by the worst new
+  finding, other URLs JSON as before (now with `summary` and a link to the
+  scan when known).
+- `watch --alert-on any|findings|low|medium|high|critical` sends an alert only
+  for changes that matter, and `--webhook-secret` signs the body with
+  HMAC-SHA256 (`X-Spiderfootplus-Signature: sha256=<hex>`). Monitors have the
+  same two settings.
+- The web UI's Settings page checks every module's data source (the same
+  check as `spiderfootplus health`), and the module picker flags modules
+  whose source failed (`GET`/`POST /api/health`).
+- A benchmark of SpiderFoot and Spiderfootplus on the same target
+  (`docs/benchmarks/spiderfoot.md`), with the comparison script in
+  `scripts/benchmark/compare-spiderfoot.py`.
+- Offline tests for 13 data-source modules (`crates/spiderfootplus-modules/tests/sources.rs`):
+  each runs against a recorded answer from the real service, and a check
+  fails any module that hides an outage.
+
+### Fixed
+- `dns_resolve` missed the IPv6 addresses of every host that also has an
+  IPv4 address: the resolver asked for IPv6 only when there was no IPv4
+  answer. It now asks for both, which also fixes reverse-lookup validation
+  for IPv6 addresses. Found by the SpiderFoot comparison.
+- Six modules treated a failing data source as "nothing found": `asn_map`,
+  `geoip`, `internetdb`, `passive_dns`, `related_domains` and `infostealer`.
+  A blocked, rate-limited or failing source is now recorded as a module
+  error (and lowers the scan's confidence) instead of looking like a clean
+  result; a 404, which these services use for "no record", is still treated
+  as nothing found. `passive_dns` keeps one source's results when the other
+  fails and notes the failure, and HackerTarget's "API count exceeded"
+  answer (sent as HTTP 200) is recognised.
+
+- Legacy modules ported to their services' current APIs (checked offline by
+  `modules/tests/legacy_ports.py`, now part of CI):
+  - `sfp_censys`: Censys Platform API v3. Legacy Search was decommissioned
+    on 2026-09-30, so the module returned nothing. The key is now a Platform
+    personal access token (`api_key`, replacing the API ID and secret).
+    It also stopped dropping every host under the default 90-day age limit
+    and reporting no ports (v3 sends `tcp`, not `TCP`).
+  - `sfp_virustotal`: API v3 (v2 is retired). It reports how many engines
+    flag a host or address, and lists subdomains, siblings and resolutions.
+  - `sfp_etherscan`: Etherscan API V2; an error answer is reported instead
+    of crashing on a non-numeric balance.
+  - `sfp_dnsdumpster`: the DNSDumpster API with a free key (`api_key`); the
+    website form it scraped needs a sign-in now.
+  - `sfp_filemeta`: reads PDF metadata with `pypdf`. It imported `PyPDF2`,
+    which is not installed, so it failed to load.
+  - `sfp_dnszonexfer`: lists every host with an A, AAAA or CNAME record, not
+    only a node's first record, and no longer reports the apex as `@.<domain>`.
+  - `sfp_accounts`: puts the username into WhatsMyName POST bodies and sends
+    each site's headers, so those sites are actually checked.
+
+## [0.6.0] - 2026-12-03
+
+### Added
+- **New web UI** (`spiderfootplus serve`). Each scan has an overview with the
+  posture grade, key counts, the severity mix, top findings and a live event
+  feed; findings grouped by severity with the rule's explanation and the
+  evidence events; an event table with type facets, search, module and risk
+  filters, and a side panel tracing how each event was found; a relationship
+  graph with type filters, search, grouping of repeated leaves, a
+  findings-only view and focus on one event; a Changes tab comparing the scan
+  with an earlier one of the same target; and the log. Exports download with
+  the API token, so they work with auth on. Light and dark themes, works on a
+  phone, and loads nothing from the internet (strict Content Security Policy).
+- API keys can be set and removed from the web UI's Settings page. They go
+  into the encrypted key store and apply to the next scan without a restart.
+- API: `GET /api/rules`, `GET /api/keys`, `PUT`/`DELETE /api/keys/{module}`,
+  `GET /api/scans/{id}/grade` and `GET /api/scans/{id}/diff`, all in
+  `openapi.yaml` (which now also documents `/export`).
+- `spiderfootplus health`: runs every module that depends on an outside data
+  source against a known-good input and reports which sources are failing
+  (exit code 4 when one is). A nightly workflow runs it, publishes
+  `health.json` to the `status` branch and keeps a `module-health` issue up to
+  date.
+
+### Fixed
+- `cve_lookup` missed every nginx CVE filed since 2020: NVD now lists nginx
+  under the vendor `f5`. It now queries both vendors and merges the results
+  (nginx 1.18.0 goes from 0 CVEs to 6, including the actively-exploited HTTP/2
+  Rapid Reset).
+- `cve_lookup` no longer reports an NVD error or rate limit as "no CVEs"; the
+  module now records the error.
+- `cert_intel` now leaves a note when the certificate-transparency source is
+  down, instead of finishing silently with no results.
+
+### Security
+- `url` updated to 2.5.9 (RUSTSEC-2026-0592: stack overflow in `Url::origin()`
+  on nested `blob:` URLs).
+
+## [0.5.1] - 2026-12-03
+
+### Changed
+- **Renamed from Better Spider to Spiderfootplus.** The command is now
+  `spiderfootplus`, environment variables are `SPIDERFOOTPLUS_*`, the default
+  database is `spiderfootplus.db`, the starter config is `spiderfootplus.yaml`,
+  the per-user config folder is `spiderfootplus`, the crates are
+  `spiderfootplus-*`, release archives are `spiderfootplus-<target>`, the
+  Docker image is `ghcr.io/osintambition/spiderfootplus`, and the repository is
+  `osintambition/spiderfootplus` (old URLs redirect).
+- The old names keep working for now: `bspider` (with a note), `BSPIDER_*`
+  variables, an existing `better-spider.db` and `better-spider` config folder
+  (stored API keys included), and `bspider-*` release archives in the install
+  scripts, which also add a `bspider` alias.
+
+### Added
+- Website: presented as "Spiderfootplus" (name, wordmark, metadata, social
+  card, llms.txt and the hosted MCP server); the CLI is still `bspider`.
+- Website: SEO (keyword-focused title and description, JSON-LD for the
+  software, site and FAQ, a generated social card and app icons, web manifest,
+  sitemap dates, IndexNow), a "Coming from SpiderFoot?" section, an FAQ, and
+  a Sign in / Admin link in the header.
+- Website: admin at `/admin` (Sign in with OSINTverse) with visitor, AI-agent
+  and MCP analytics from PostHog; cookieless PostHog analytics; AI-agent
+  detection in a Cloudflare Worker; a hosted read-only MCP server at
+  `https://spiderfootplus.com/mcp`; `/llms.txt` and `/index.md` for agents.
+- Project website in `website/` (Next.js, Tailwind CSS, shadcn/ui, Bun) in the
+  OSINTverse design system. Its numbers are read from the repository at build
+  time.
+- `AGENTS.md` with build, test, CI and convention notes for coding agents.
+- Better Spider mark (`assets/brand/mark.svg`), used by the README.
+- Community-health and policy files: `SECURITY.md`, `CONTRIBUTING.md`,
+  `CODE_OF_CONDUCT.md`, this changelog, and issue/PR templates.
+- `deny.toml` and a `cargo-deny` CI job (advisories + permissive license
+  allow-list + banned/duplicate crates).
+
+### Changed
+- Repository links, badges, the Docker image and the install scripts' default
+  download repo now point to `osintambition/better-spider`; the old
+  `osintverse/better-spider` and `Sushant-69x/better-spider` URLs returned 404.
+- README: correct correlation-rule count (47), Windows build prerequisites, the
+  Rust 1.85 floor for the `legacy` feature, a documentation index, and the
+  missing demo GIF and broken `docs/responsible-use.md` link removed.
+- `bs-python` ported to pyo3 0.30.
+- README overhauled: accurate feature counts, a capability table, real sample
+  output, responsible-use disclaimer, and install methods.
+- CI workflows hardened: GitHub Actions pinned to commit SHAs and least-privilege
+  `permissions` blocks.
+
+### Security
+- `bs-api` CORS tightened (no longer fully permissive alongside bearer auth).
+
+## [0.5.0]
+
+### Added
+- `origin_discovery`: find a CDN-fronted site's real origin server among
+  discovered IPs (content match + no CDN edge headers).
+- `scandb_pivot`: reverse-pivot on the target's favicon hash through
+  internet-wide scan databases (Shodan/FOFA, opt-in with your own key).
+- OPSEC controls: `--proxy`, `--tor`, `--user-agent`, and `--strict` to drop
+  modules that open raw TCP connections which bypass a proxy; a per-scan exposure
+  summary.
+- `graphql_fingerprint`: identify the GraphQL engine behind an endpoint.
+- CVE findings now flag when a public exploit reference exists.
+
+### Changed
+- `cve_lookup` verifies each CVE applies to the detected version (removes
+  false positives from NVD's permissive CPE search).
+- Severity event labels no longer imply "CVE" for non-CVE findings.
+
+### Removed
+- Two false-positive-prone secret detectors.
+
+## [0.4.0] – [0.4.24]
+
+Incremental releases adding modules and content: CVE enrichment (NVD/KEV/EPSS),
+Shodan InternetDB, ASN mapping, passive DNS, mail security, cloud ranges/buckets,
+WAF detection, favicon hashing, source-map scanning, infostealer/breach exposure,
+TLS/DNS posture, certificate-transparency intelligence, service fingerprinting,
+account discovery, Gravatar, 40+ technology fingerprints, 12 DevOps/data
+control-plane exposure templates, and correlation-rule fixes.
+
+## [0.1.0] – [0.3.0]
+
+Initial engine, storage, CLI, REST API, correlation engine, template
+vulnerability-check engine, and the first native Rust modules.
+
+[Unreleased]: https://github.com/spiderfootplus/spiderfootplus/commits/main

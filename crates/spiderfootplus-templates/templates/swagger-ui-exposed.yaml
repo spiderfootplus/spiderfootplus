@@ -1,0 +1,17 @@
+id: swagger-api-docs
+info:
+  name: API documentation / schema exposed
+  severity: low
+  tags: [exposure, api, swagger]
+http:
+  - method: GET
+    path: ["/swagger.json", "/openapi.json", "/v2/api-docs", "/api-docs", "/swagger-ui.html"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["swagger", "openapi", "\"paths\":"]
+        case_insensitive: true

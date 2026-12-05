@@ -1,0 +1,17 @@
+id: npmrc-exposed
+info:
+  name: Exposed .npmrc
+  severity: medium
+  description: An .npmrc file is served and may contain a registry auth token.
+  tags: [exposure, config, secret]
+http:
+  - method: GET
+    path: ["/.npmrc"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["_authToken", "registry=", "//registry.npmjs.org/"]
+        condition: or

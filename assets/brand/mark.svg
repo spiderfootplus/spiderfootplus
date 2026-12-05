@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <!-- Spiderfootplus mark: an eight-spoke web around a square body, with data pixels on the
+       outer ring. Mono greys from the OSINTverse brand; mirrors components/site-logo.tsx and app/icon.svg in the spiderfootplus-web repo. -->
+  <style>
+    .fg { stroke: #0a0a0a; } .fg-fill { fill: #0a0a0a; }
+    .ac { stroke: #737373; } .ac-fill { fill: #737373; }
+    .bg-fill { fill: #fafafa; }
+    @media (prefers-color-scheme: dark) {
+      .fg { stroke: #fafafa; } .fg-fill { fill: #fafafa; }
+      .bg-fill { fill: #0a0a0a; }
+    }
+  </style>
+  <g class="ac" stroke-width="1.5" stroke-linecap="square">
+    <path d="M32 32L60 32M32 32L51.8 51.8M32 32L32 60M32 32L12.2 51.8M32 32L4 32M32 32L12.2 12.2M32 32L32 4M32 32L51.8 12.2"/>
+    <path d="M45 32L41.19 41.19L32 45L22.81 41.19L19 32L22.81 22.81L32 19L41.19 22.81Z" stroke-linejoin="miter"/>
+  </g>
+  <path class="fg" stroke-width="2.75" stroke-linejoin="miter" d="M56 32L48.97 48.97L32 56L15.03 48.97L8 32L15.03 15.03L32 8L48.97 15.03Z"/>
+  <rect class="fg-fill" x="27" y="27" width="10" height="10"/>
+  <rect class="bg-fill" x="30.5" y="30.5" width="3" height="3"/>
+  <rect class="ac-fill" x="46.97" y="13.03" width="4" height="4"/>
+  <rect class="ac-fill" x="13.03" y="46.97" width="4" height="4"/>
+  <rect class="fg-fill" x="39.69" y="39.69" width="3" height="3"/>
+</svg>

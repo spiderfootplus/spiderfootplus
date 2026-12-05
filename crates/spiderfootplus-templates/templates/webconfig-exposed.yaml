@@ -1,0 +1,17 @@
+id: webconfig-exposed
+info:
+  name: Exposed web.config
+  severity: medium
+  description: An ASP.NET web.config file is served, revealing framework settings, connection strings and app secrets.
+  tags: [exposure, config, aspnet]
+http:
+  - method: GET
+    path: ["/web.config"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["<configuration", "</configuration>"]
+        condition: and

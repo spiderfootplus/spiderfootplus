@@ -1,0 +1,39 @@
+[package]
+name = "spiderfootplus-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Spiderfootplus core: event model, module contract, scan orchestrator, storage"
+
+[dependencies]
+tokio.workspace = true
+tokio-util.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+sqlx.workspace = true
+reqwest.workspace = true
+hickory-resolver.workspace = true
+sha2.workspace = true
+flate2.workspace = true
+hex.workspace = true
+url.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+dashmap.workspace = true
+ipnet.workspace = true
+addr.workspace = true
+futures.workspace = true
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+directories = "5"

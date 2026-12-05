@@ -1,0 +1,45 @@
+[package]
+name = "spiderfootplus-cli"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Spiderfootplus command line and server"
+
+[[bin]]
+name = "spiderfootplus"
+path = "src/main.rs"
+
+[features]
+default = []
+legacy = ["spiderfootplus-python/legacy"]
+
+[dependencies]
+spiderfootplus-core = { path = "../spiderfootplus-core" }
+spiderfootplus-modules = { path = "../spiderfootplus-modules" }
+spiderfootplus-templates = { path = "../spiderfootplus-templates" }
+spiderfootplus-api = { path = "../spiderfootplus-api" }
+spiderfootplus-python = { path = "../spiderfootplus-python" }
+tokio.workspace = true
+clap.workspace = true
+clap_complete = "4"
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+reqwest.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+colored = "3"
+terminal_size = "0.4"
+rpassword = "7"
+chrono.workspace = true
+url.workspace = true
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

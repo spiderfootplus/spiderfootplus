@@ -1,0 +1,17 @@
+id: env-file-exposed
+info:
+  name: Exposed .env file
+  severity: high
+  tags: [exposure, config]
+http:
+  - method: GET
+    path: ["/.env", "/.env.local", "/.env.production"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ["(?m)^[A-Z0-9_]+=", "(APP_|DB_|AWS_|SECRET|API_KEY|DATABASE_URL)"]
+        condition: and

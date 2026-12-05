@@ -1,0 +1,20 @@
+id: go-pprof-exposed
+info:
+  name: Go pprof debug endpoint exposed
+  severity: medium
+  description: >
+    Go's net/http/pprof profiling endpoint is reachable. It leaks runtime internals
+    (goroutine stacks, memory, command line) and the CPU profile can be abused to
+    stall the process; it should never be exposed publicly.
+  tags: [exposure, debug, golang, misconfig]
+http:
+  - method: GET
+    path: ["/debug/pprof/", "/debug/pprof"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Types of profiles available", "full goroutine stack dump"]
+        condition: and

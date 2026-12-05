@@ -1,0 +1,17 @@
+id: spring-actuator-exposed
+info:
+  name: Spring Boot Actuator exposed
+  severity: medium
+  description: A Spring Boot Actuator endpoint is reachable, often leaking health, env and configuration details.
+  tags: [exposure, spring, actuator, misconfig]
+http:
+  - method: GET
+    path: ["/actuator", "/actuator/health"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["\"status\":\"UP\"", "_links", "\"status\": \"UP\""]
+        condition: or

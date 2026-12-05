@@ -1,0 +1,21 @@
+id: wordpress-user-enumeration
+info:
+  name: WordPress user enumeration via REST API
+  severity: low
+  description: >
+    The WordPress REST API lists site users at /wp-json/wp/v2/users, exposing their
+    account slugs (login names) and display names to anyone. That hands an attacker a
+    ready-made username list for credential-stuffing and targeted phishing; the endpoint
+    should be restricted.
+  tags: [exposure, wordpress, enumeration]
+http:
+  - method: GET
+    path: ["/wp-json/wp/v2/users", "/?rest_route=/wp/v2/users"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"slug"', '"id"', '"name"']
+        condition: and

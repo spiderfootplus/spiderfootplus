@@ -1,0 +1,18 @@
+id: jenkins-panel
+info:
+  name: Jenkins panel exposed
+  severity: low
+  description: A Jenkins instance is reachable from the internet.
+  tags: [exposure, panel, ci]
+http:
+  - method: GET
+    path: ["/"]
+    matchers-condition: or
+    matchers:
+      - type: word
+        part: header
+        words: ["X-Jenkins"]
+      - type: word
+        part: body
+        words: ["Dashboard [Jenkins]", "Welcome to Jenkins!"]
+        condition: or

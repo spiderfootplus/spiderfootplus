@@ -1,0 +1,19 @@
+id: laravel-ignition-debug
+info:
+  name: Laravel Ignition debug mode exposed
+  severity: high
+  description: >
+    Laravel's Ignition error page is reachable and reports it can execute commands
+    (debug mode left on in production). This is the entry point abused by CVE-2021-3129
+    for remote code execution; debug mode must be disabled on public hosts.
+  tags: [exposure, laravel, debug, rce]
+http:
+  - method: GET
+    path: ["/_ignition/health-check"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["can_execute_commands"]

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Spiderfootplus</title>
+<link rel="icon" href="/ui/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/theme.js"></script>
+<script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" id="skip">Skip to content</a>
+<div class="app">
+  <header class="topbar">
+    <button class="btn icon ghost" id="menu" aria-label="Scan list" aria-expanded="false" aria-controls="side">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+    </button>
+    <b>Spiderfootplus</b>
+    <span class="tag ro-badge hidden">Read-only</span>
+  </header>
+  <nav class="side" id="side" aria-label="Scans">
+    <a class="brand" href="#/">
+      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <g stroke="var(--faint)" stroke-width="1.5" stroke-linecap="square">
+          <path d="M32 32L60 32M32 32L51.8 51.8M32 32L32 60M32 32L12.2 51.8M32 32L4 32M32 32L12.2 12.2M32 32L32 4M32 32L51.8 12.2"/>
+          <path d="M45 32L41.19 41.19L32 45L22.81 41.19L19 32L22.81 22.81L32 19L41.19 22.81Z"/>
+        </g>
+        <path stroke="var(--fg)" stroke-width="2.75" d="M56 32L48.97 48.97L32 56L15.03 48.97L8 32L15.03 15.03L32 8L48.97 15.03Z"/>
+        <rect fill="var(--fg)" x="27" y="27" width="10" height="10"/>
+        <rect fill="var(--bg)" x="30.5" y="30.5" width="3" height="3"/>
+      </svg>
+      <b>Spiderfootplus</b><span class="tag ro-badge hidden">Read-only</span><span id="version"></span>
+    </a>
+    <a class="btn primary block new" href="#/">+ New scan</a>
+    <a class="btn ghost block nav-mon" href="#/monitors">Monitoring</a>
+    <div class="search"><input class="input" id="scan-filter" type="search" placeholder="Filter scans" aria-label="Filter scans"></div>
+    <div class="scanlist" id="scans"></div>
+    <div class="side-foot">
+      <a class="btn ghost sm" href="#/settings">Settings</a>
+      <button class="btn ghost sm" id="theme" type="button" title="Switch between the system, dark and light themes">Theme</button>
+      <span class="conn" id="conn"><i class="dot"></i><span>connecting</span></span>
+    </div>
+  </nav>
+  <main class="main" id="main" tabindex="-1"></main>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+<noscript><p style="padding:24px">The Spiderfootplus web UI needs JavaScript. The CLI and the REST API work without it.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,20 @@
+id: consul-exposed
+info:
+  name: HashiCorp Consul agent exposed
+  severity: high
+  description: >
+    A Consul agent answers /v1/agent/self without an ACL token, exposing its full
+    configuration, members and service catalog. An open Consul API leaks internal
+    service topology and often permits service/KV modification.
+  tags: [exposure, consul, misconfig, unauth]
+http:
+  - method: GET
+    path: ["/v1/agent/self"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"Config"', '"DebugConfig"', '"Member"']
+        condition: and

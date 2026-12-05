@@ -1,0 +1,16 @@
+id: log-file-exposed
+info:
+  name: Application log file exposed
+  severity: low
+  tags: [exposure, logs]
+http:
+  - method: GET
+    path: ["/debug.log", "/error.log", "/laravel.log", "/storage/logs/laravel.log", "/logs/error.log"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ["\\[\\d{4}-\\d{2}-\\d{2}|ERROR|Exception|Stacktrace|PHP (Warning|Notice|Fatal)"]

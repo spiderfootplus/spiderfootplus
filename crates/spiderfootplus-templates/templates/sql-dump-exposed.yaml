@@ -1,0 +1,18 @@
+id: sql-dump-exposed
+info:
+  name: Exposed SQL database dump
+  severity: high
+  description: A SQL database dump is served, which can expose the full contents and structure of a database.
+  tags: [exposure, backup, database]
+http:
+  - method: GET
+    path: ["/backup.sql", "/dump.sql", "/database.sql", "/db.sql"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["CREATE TABLE", "INSERT INTO", "MySQL dump", "PostgreSQL database dump"]
+        condition: or

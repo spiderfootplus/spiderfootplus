@@ -1,0 +1,20 @@
+id: many_open_ports
+version: 1
+meta:
+  name: Host exposes many open ports
+  description: >
+    A host was found with an unusually large number of open TCP ports, which
+    widens its attack surface and may indicate an unhardened system.
+  risk: MEDIUM
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: TCP_PORT_OPEN
+aggregation:
+  field: entity.data
+analysis:
+  - method: threshold
+    field: type
+    minimum: 8
+headline: "Host exposes many open ports: {entity.data}"

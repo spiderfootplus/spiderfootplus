@@ -1,0 +1,30 @@
+[
+ {
+  "id": "17232708246",
+  "dns_names": [
+   "*.example.com",
+   "example.com"
+  ]
+ },
+ {
+  "id": "17383412688",
+  "dns_names": [
+   "*.example.com",
+   "example.com"
+  ]
+ },
+ {
+  "id": "17433287100",
+  "dns_names": [
+   "*.example.com",
+   "example.com"
+  ]
+ },
+ {
+  "id": "17500000000",
+  "dns_names": [
+   "mail.example.com",
+   "www.example.com"
+  ]
+ }
+]

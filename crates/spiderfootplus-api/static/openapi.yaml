@@ -1,0 +1,539 @@
+openapi: 3.1.0
+info:
+  title: Spiderfootplus API
+  version: 0.1.0
+  description: >
+    One contract for the web UI, the CLI and future SDKs. Every route under
+    /api requires `Authorization: Bearer <token>` unless the server runs
+    with --no-auth. The SSE stream also accepts `?token=`.
+servers:
+  - url: http://127.0.0.1:5001
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    ApiToken:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, description: The token's first characters, to tell tokens apart }
+        read_only: { type: boolean }
+        created: { type: string, format: date-time }
+        last_used: { type: string, format: date-time, nullable: true }
+    Error:
+      type: object
+      properties: { error: { type: string } }
+    ModuleMeta:
+      type: object
+      properties:
+        name: { type: string }
+        summary: { type: string }
+        categories: { type: array, items: { type: string } }
+        use_cases: { type: array, items: { type: string, enum: [Passive, Footprint, Investigate] } }
+        flags: { type: array, items: { type: string } }
+        watched: { type: array, items: { type: string } }
+        produced: { type: array, items: { type: string } }
+        options:
+          type: array
+          items:
+            type: object
+            properties: { key: { type: string }, default: { type: string }, description: { type: string } }
+        source: { type: [string, "null"] }
+    EventType:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        raw: { type: boolean }
+        kind: { type: string, enum: [ENTITY, SUBENTITY, DESCRIPTOR, DATA, INTERNAL] }
+    NewScan:
+      type: object
+      required: [target]
+      properties:
+        target: { type: string, description: "domain, IP, netblock, ASN, email, phone, bitcoin address; a username or a person's name as username:jsmith / name:John Smith (or in double quotes)" }
+        name: { type: string }
+        modules: { type: array, items: { type: string }, description: "explicit module list; dependencies are not added" }
+        use_case: { type: string, enum: [passive, footprint, investigate, all], default: footprint }
+    ScanStatus:
+      type: string
+      enum: [CREATED, RUNNING, PAUSED, STOPPING, FINISHED, ABORTED, FAILED]
+    Scan:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        target: { type: string }
+        target_kind: { type: string }
+        status: { $ref: "#/components/schemas/ScanStatus" }
+        modules: { type: array, items: { type: string } }
+        created: { type: string, format: date-time }
+        started: { type: [string, "null"], format: date-time }
+        ended: { type: [string, "null"], format: date-time }
+        event_count: { type: integer }
+    Event:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        scan_id: { type: string, format: uuid }
+        event_type: { type: string }
+        data: { type: string }
+        module: { type: string }
+        source_id: { type: [string, "null"], format: uuid }
+        confidence: { type: integer, minimum: 0, maximum: 100 }
+        visibility: { type: integer, minimum: 0, maximum: 100 }
+        risk: { type: integer, minimum: 0, maximum: 100 }
+        generated: { type: string, format: date-time }
+        hash: { type: string }
+        on_target: { type: boolean }
+    Correlation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        scan_id: { type: string, format: uuid }
+        rule_id: { type: string }
+        rule_name: { type: string }
+        risk: { type: string, enum: [HIGH, MEDIUM, LOW, INFO] }
+        title: { type: string }
+        event_ids: { type: array, items: { type: string, format: uuid } }
+    Rule:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        risk: { type: string, enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO] }
+    KeyStatus:
+      type: object
+      description: A module that takes an API key. The key itself is never returned.
+      properties:
+        module: { type: string }
+        summary: { type: string }
+        source: { type: string, nullable: true, description: The data source the key is for }
+        set: { type: boolean }
+        from: { type: string, nullable: true, enum: [store, config], description: "store: the encrypted key store; config: the config file or an environment variable" }
+        hint: { type: string, nullable: true, description: "Last four characters, e.g. ••••abcd (key-store keys only)" }
+    Grade:
+      type: object
+      properties:
+        grade: { type: string, enum: [A, B, C, D, F] }
+        score: { type: number, description: 0-100 }
+        findings: { type: integer }
+        by_risk: { type: object, additionalProperties: { type: integer } }
+    ModuleStat:
+      type: object
+      properties:
+        module: { type: string }
+        handled: { type: integer, description: Events handled }
+        errors: { type: integer, description: Handlers that failed }
+        busy_ms: { type: integer, description: Time spent in handlers, summed over concurrent handlers }
+        slowest_ms: { type: integer, description: The slowest single handler }
+    Delta:
+      type: object
+      properties:
+        label: { type: string, example: Hostnames }
+        event_type: { type: string, example: INTERNET_NAME }
+        added: { type: array, items: { type: string } }
+        removed: { type: array, items: { type: string } }
+    Diff:
+      type: object
+      properties:
+        old_target: { type: string }
+        new_target: { type: string }
+        old_id: { type: string, format: uuid }
+        new_id: { type: string, format: uuid }
+        deltas: { type: array, items: { $ref: "#/components/schemas/Delta" } }
+        findings_new: { type: array, items: { type: string }, description: '"RISK  title" of findings only in the newer scan' }
+        findings_gone: { type: array, items: { type: string }, description: '"RISK  title" of findings only in the older scan' }
+    Monitor:
+      type: object
+      description: A target the server re-scans on a schedule, alerting on change.
+      properties:
+        id: { type: string, format: uuid }
+        target: { type: string }
+        name: { type: string }
+        use_case: { type: string, enum: [passive, footprint, investigate, all] }
+        modules: { type: array, items: { type: string }, description: Modules to run; empty means the use case's }
+        every_secs: { type: integer, minimum: 900 }
+        webhook: { type: string, nullable: true, description: "Slack or Discord webhook URLs get their own format; others get JSON" }
+        has_secret: { type: boolean, description: "Whether alerts are signed (X-Spiderfootplus-Signature: sha256=<hmac>); the secret is never returned" }
+        alert_on: { type: string, enum: [any, findings, critical, high, medium, low] }
+        enabled: { type: boolean }
+        running: { type: boolean }
+        created: { type: string, format: date-time }
+        next_run: { type: string, format: date-time }
+        last_run: { type: string, format: date-time, nullable: true }
+        last_scan: { type: string, format: uuid, nullable: true }
+        last_summary: { type: string, nullable: true, description: "What changed in the last run, e.g. hostnames +1, 1 new finding" }
+        last_error: { type: string, nullable: true }
+    MonitorSpec:
+      type: object
+      description: Fields to set; on create, target is required. An empty webhook or webhook_secret clears it.
+      properties:
+        target: { type: string }
+        name: { type: string }
+        use_case: { type: string, enum: [passive, footprint, investigate, all] }
+        modules: { type: array, items: { type: string } }
+        every_secs: { type: integer, minimum: 900 }
+        webhook: { type: string }
+        webhook_secret: { type: string }
+        alert_on: { type: string, enum: [any, findings, critical, high, medium, low] }
+        enabled: { type: boolean }
+    LogLine:
+      type: object
+      properties:
+        scan_id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        module: { type: string }
+        level: { type: string }
+        message: { type: string }
+paths:
+  /api/version:
+    get:
+      summary: Server name and version
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { name: { type: string }, version: { type: string } } } } } }
+  /api/openapi.json:
+    get:
+      summary: This document
+      responses: { "200": { description: OK } }
+  /api/modules:
+    get:
+      summary: Module metadata
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ModuleMeta" } } } } }
+  /api/event-types:
+    get:
+      summary: Event-type taxonomy
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/EventType" } } } } }
+  /api/rules:
+    get:
+      summary: Bundled correlation rules, to explain a finding
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Rule" } } } } }
+  /api/keys:
+    get:
+      summary: Modules that take an API key, and whether each has one
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/KeyStatus" } } } } }
+  /api/keys/{module}:
+    parameters: [ { name: module, in: path, required: true, schema: { type: string } } ]
+    put:
+      summary: Store a module's API key (encrypted) and use it for scans started from now on
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [key], properties: { key: { type: string } } } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/KeyStatus" } } } }
+        "400": { description: The module takes no key, or the key is empty }
+        "404": { description: No such module }
+    delete:
+      summary: Remove a module's key from the key store
+      responses:
+        "204": { description: Removed }
+        "409": { description: No stored key (a config-file or environment key must be removed there) }
+  /api/cloud:
+    get:
+      summary: Whether this server holds a Spiderfootplus Cloud token, and the site it pushes to
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { connected: { type: boolean }, url: { type: string } } } } } }
+  /api/monitors:
+    get:
+      summary: Monitors (scheduled re-scans with change alerts)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Monitor" } } } } }
+    post:
+      summary: Create a monitor; its first scan starts within 30 seconds
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MonitorSpec" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Monitor" } } } }
+        "400": { description: Invalid target, interval, webhook or alert policy }
+  /api/monitors/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: One monitor
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Monitor" } } } }
+        "404": { description: No such monitor }
+    patch:
+      summary: Change a monitor (not its target)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MonitorSpec" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Monitor" } } } }
+        "400": { description: Invalid change }
+        "404": { description: No such monitor }
+    delete:
+      summary: Delete a monitor (its scans are kept)
+      responses:
+        "204": { description: Deleted }
+        "404": { description: No such monitor }
+  /api/monitors/{id}/run:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      summary: Run a monitor now, outside its schedule
+      responses:
+        "202": { description: Started }
+        "404": { description: No such monitor }
+        "409": { description: Already running }
+  /api/monitors/{id}/runs:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: The monitor's runs, newest first (the last 100)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    monitor_id: { type: string, format: uuid }
+                    scan_id: { type: string, format: uuid, nullable: true }
+                    started: { type: string, format: date-time }
+                    ended: { type: string, format: date-time, nullable: true }
+                    status: { type: string, description: "finished, aborted, failed, or error when the scan could not start" }
+                    summary: { type: string, nullable: true }
+                    alerted: { type: boolean, description: An alert was sent and accepted }
+                    error: { type: string, nullable: true }
+        "404": { description: No such monitor }
+  /api/monitors/{id}/test:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      summary: Send a sample alert to the monitor's webhook, signed like a real one
+      responses:
+        "200": { description: The webhook accepted it, content: { application/json: { schema: { type: object, properties: { delivered: { type: boolean } } } } } }
+        "400": { description: The monitor has no webhook }
+        "404": { description: No such monitor }
+        "502": { description: The webhook did not accept it; `error` says why }
+  /api/server:
+    get:
+      summary: What this server runs with, for its Settings page
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string }
+                  uptime_secs: { type: integer }
+                  url: { type: string, nullable: true }
+                  auth: { type: string, enum: [token, "off"] }
+                  caller:
+                    type: string
+                    enum: [admin, full, read_only, open]
+                    description: >-
+                      Who is asking: the server's own token (admin), a named
+                      full-access or read-only token, or anyone (open, when the
+                      server runs with --no-auth). A client uses it to hide
+                      what the caller may not do.
+                  tokens: { type: object, properties: { total: { type: integer }, read_only: { type: integer } } }
+                  database: { type: string, description: Path of the SQLite database }
+                  proxy: { type: string, nullable: true, description: The proxy, with any user name and password shown as *** }
+                  modules: { type: integer }
+                  keyed_modules: { type: integer, description: Modules that take an API key }
+                  keys_set: { type: integer, description: Of those, how many have one }
+                  scans: { type: integer }
+                  monitors: { type: object, properties: { total: { type: integer }, enabled: { type: integer } } }
+                  health_checked: { type: string, format: date-time, nullable: true }
+  /api/tokens:
+    get:
+      summary: Named API tokens (never the tokens themselves)
+      description: Needs the server's own token; a named token gets 403.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ApiToken" } }
+        "403": { description: Called with a named token }
+        "409": { description: The server runs with --no-auth }
+    post:
+      summary: Make a named token; the answer holds the token, once
+      description: >-
+        Read-only tokens (the default) can read scans, events and reports but
+        not start, change or delete anything. Needs the server's own token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 60 }
+                read_only: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Made
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiToken"
+                  - type: object
+                    properties:
+                      token: { type: string, description: "sfpt_…; shown only in this answer" }
+        "400": { description: Bad name }
+        "403": { description: Called with a named token }
+        "409": { description: The server runs with --no-auth }
+  /api/tokens/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    delete:
+      summary: Revoke a named token
+      responses:
+        "204": { description: Revoked }
+        "403": { description: Called with a named token }
+        "404": { description: No such token }
+  /api/health:
+    get:
+      summary: The latest data-source health check, and whether one is running
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  running: { type: boolean }
+                  checked_at: { type: string, format: date-time, nullable: true, description: When the report was made; kept across restarts, and `spiderfootplus health` on the same database updates it }
+                  report:
+                    nullable: true
+                    type: object
+                    description: Same shape as `spiderfootplus health --json` (version, checked_at, results[] with module, input, status, events, millis, detail)
+    post:
+      summary: Check every module's data source now (takes a minute or two)
+      responses:
+        "202": { description: Started }
+        "409": { description: A check is already running }
+  /api/targets/classify:
+    get:
+      summary: How a target string would be read (kind and value), without starting a scan
+      description: >-
+        Usernames and people's names look like other words, so they are only
+        recognised in the `kind:value` form (`username:jsmith`, `name:John Smith`)
+        or in double quotes. When `q` is not recognised, `suggest` says what it
+        probably is and how to write it.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Recognised, content: { application/json: { schema: { type: object, properties: { kind: { type: string, enum: [domain, ip, ipv6, netblock, netblockv6, asn, email, phone, name, username, bitcoin] }, value: { type: string }, spec: { type: string, description: "The form that reads back as the same target, e.g. username:jsmith" }, event_type: { type: string } } } } } }
+        "422": { description: Not recognised, content: { application/json: { schema: { type: object, properties: { error: { type: string }, suggest: { type: object, nullable: true, properties: { kind: { type: string }, spec: { type: string } } } } } } } }
+  /api/scans:
+    get:
+      summary: List scans, newest first
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Scan" } } } } }
+    post:
+      summary: Start a scan
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewScan" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, properties: { id: { type: string, format: uuid }, status: { $ref: "#/components/schemas/ScanStatus" } } } } } }
+        "400": { description: Bad target or module set, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/scans/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: Scan detail
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Scan" } } } }
+        "404": { description: Not found }
+    delete:
+      summary: Delete a finished scan and its data
+      responses:
+        "204": { description: Deleted }
+        "409": { description: Scan is running }
+  /api/scans/{id}/events:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: type, in: query, schema: { type: string } }
+      - { name: limit, in: query, schema: { type: integer, default: 500, maximum: 5000 } }
+      - { name: offset, in: query, schema: { type: integer, default: 0 } }
+    get:
+      summary: Events of a scan
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Event" } } } } }
+  /api/scans/{id}/summary:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: Event counts per type
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { type: { type: string }, count: { type: integer } } } } } } }
+  /api/scans/{id}/correlations:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: Correlation findings
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Correlation" } } } } }
+  /api/scans/{id}/grade:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: Posture grade (A-F) and score from the scan's findings
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Grade" } } } }
+  /api/scans/{id}/push:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      summary: Upload the scan to the Spiderfootplus Cloud account whose token this server holds
+      responses:
+        "200": { description: Uploaded, content: { application/json: { schema: { type: object, properties: { id: { type: string }, url: { type: string }, replaced: { type: boolean }, removed_oldest: { type: integer } } } } } }
+        "409": { description: The scan is still running }
+        "412": { description: No token stored (run spiderfootplus cloud login) }
+        "502": { description: The site refused or could not be reached }
+  /api/scans/{id}/stats:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: Per-module work (events handled, errors, time spent), busiest first; live while the scan runs
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ModuleStat" } } } } }
+        "404": { description: No such scan }
+  /api/scans/{id}/diff:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: against, in: query, required: false, description: The older scan; defaults to the previous scan of the same target, schema: { type: string, format: uuid } }
+    get:
+      summary: What changed since an earlier scan
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Diff" } } } }
+        "404": { description: No such scan, or no earlier scan of this target }
+  /api/scans/{id}/export:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: format, in: query, required: false, schema: { type: string, enum: [json, csv, gexf, sarif], default: json } }
+    get:
+      summary: Export every event of the scan
+      responses:
+        "200": { description: The export file }
+        "400": { description: Unknown format }
+  /api/scans/{id}/logs:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: Last 500 log lines
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LogLine" } } } } }
+  /api/scans/{id}/stream:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      summary: Server-sent events while the scan runs. `event` frames carry an Event JSON; a `resync` frame (`{"missed":n}`) means the client fell behind and should re-read the stored events
+      responses:
+        "200": { description: text/event-stream }
+        "404": { description: Scan is not running }
+  /api/scans/{id}/stop:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post: { summary: Stop a running scan, responses: { "200": { description: OK }, "404": { description: Not running } } }
+  /api/scans/{id}/pause:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post: { summary: Pause, responses: { "200": { description: OK }, "404": { description: Not running } } }
+  /api/scans/{id}/resume:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post: { summary: Resume, responses: { "200": { description: OK }, "404": { description: Not running } } }

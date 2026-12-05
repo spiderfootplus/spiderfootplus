@@ -1,0 +1,17 @@
+id: elasticsearch-exposed
+info:
+  name: Elasticsearch instance exposed
+  severity: high
+  description: An unauthenticated Elasticsearch HTTP API is reachable, exposing indexed data and cluster details.
+  tags: [exposure, database, elasticsearch, unauth]
+http:
+  - method: GET
+    path: ["/"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["cluster_name", "lucene_version"]
+        condition: and

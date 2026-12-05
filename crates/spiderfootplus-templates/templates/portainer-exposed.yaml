@@ -1,0 +1,21 @@
+id: portainer-exposed
+info:
+  name: Portainer instance exposed
+  severity: medium
+  description: >
+    A Portainer container-management instance answers /api/status unauthenticated,
+    disclosing its version and instance identity. Portainer administers Docker and
+    Kubernetes environments and should not be internet-facing.
+  tags: [exposure, portainer, docker, kubernetes, misconfig]
+http:
+  - method: GET
+    path: ["/api/status", "/api/system/status"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"Version"', '"InstanceID"']
+        condition: and

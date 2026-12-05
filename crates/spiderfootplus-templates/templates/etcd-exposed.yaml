@@ -1,0 +1,20 @@
+id: etcd-exposed
+info:
+  name: etcd key-value store exposed
+  severity: high
+  description: >
+    An etcd server answers /version unauthenticated. etcd backs Kubernetes and other
+    clusters and frequently holds secrets in plaintext; an internet-reachable etcd
+    commonly allows reading the entire keyspace.
+  tags: [exposure, etcd, database, kubernetes, unauth]
+http:
+  - method: GET
+    path: ["/version"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"etcdserver"', '"etcdcluster"']
+        condition: and

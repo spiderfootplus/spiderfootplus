@@ -1,0 +1,53 @@
+id: stale_host
+version: 1
+meta:
+  name: Stale host found
+  description: >
+    A host appears to be stale based upon various indicators such
+    as unsuccessful HTTP codes, expired SSL certificates, error
+    messages, vulnerabilities and junk files found. Such hosts
+    may be unmaintained, exposing the target to security risks.
+  risk: HIGH
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: SSL_CERTIFICATE_EXPIRED
+  - collect:
+      - method: exact
+        field: type
+        value: HTTP_CODE
+      - method: regex
+        field: data
+        value: not ^[2-3].*$
+      - method: regex
+        field: data
+        value: not 40[13]
+  - collect:
+      - method: exact
+        field: type
+        value: ERROR_MESSAGE
+  - collect:
+      - method: exact
+        field: type
+        value: JUNK_FILE
+  - collect:
+      - method: regex
+        field: type
+        value: VULNERABILITY_.*
+      # Exclude cve_lookup: its CVEs are attributed to the SOFTWARE entity
+      # (e.g. "jQuery 1.12.4"), not the host, so they would bucket a piece of
+      # software as if it were a stale host. Host-level vulns (dns/tls/cookie
+      # posture, templates, exposed secrets) still count.
+      - method: exact
+        field: module
+        value: not cve_lookup
+aggregation:
+  field: entity.data
+analysis:
+  - method: threshold
+    field: type
+    # A host is flagged once an indicator recurs at least this many times in
+    # its bucket (expired cert, error codes, junk files, host vulns…).
+    minimum: 3
+headline: "Potentially stale/unmaintained host: {entity.data}"

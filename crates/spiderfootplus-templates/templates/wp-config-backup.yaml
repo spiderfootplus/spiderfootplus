@@ -1,0 +1,17 @@
+id: wp-config-backup
+info:
+  name: WordPress config backup exposed
+  severity: critical
+  tags: [exposure, wordpress, backup]
+http:
+  - method: GET
+    path: ["/wp-config.php.bak", "/wp-config.php~", "/wp-config.php.save", "/.wp-config.php.swp"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["DB_PASSWORD", "DB_NAME"]
+        condition: and

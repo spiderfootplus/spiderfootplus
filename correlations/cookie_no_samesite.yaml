@@ -1,0 +1,28 @@
+id: cookie_no_samesite
+version: 1
+meta:
+  name: Cookie set without SameSite
+  description: >
+    A cookie is set without a SameSite attribute, so the browser falls back to
+    its own default. Setting SameSite explicitly (Lax or Strict for session
+    cookies) makes the cross-site behaviour clear and reduces cross-site
+    request forgery exposure. Add SameSite to every cookie.
+  risk: INFO
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: TARGET_WEB_COOKIE
+      - method: exact
+        field: module
+        value: http_probe
+      - method: regex
+        field: data
+        value: not (?i).*samesite
+aggregation:
+  field: entity.data
+analysis:
+  - method: threshold
+    field: type
+    minimum: 1
+headline: "Cookie set without SameSite: {entity.data}"

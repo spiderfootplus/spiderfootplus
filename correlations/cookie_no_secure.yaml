@@ -1,0 +1,28 @@
+id: cookie_no_secure
+version: 1
+meta:
+  name: Cookie set without Secure
+  description: >
+    A cookie is set over HTTPS without the Secure attribute, so the browser
+    will also send it over plain HTTP. On any request that falls back to HTTP
+    the cookie travels in the clear and can be captured on the network. Set
+    Secure on every cookie so it is only ever sent over HTTPS.
+  risk: LOW
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: TARGET_WEB_COOKIE
+      - method: exact
+        field: module
+        value: http_probe
+      - method: regex
+        field: data
+        value: not (?i).*secure
+aggregation:
+  field: entity.data
+analysis:
+  - method: threshold
+    field: type
+    minimum: 1
+headline: "Cookie set without Secure: {entity.data}"

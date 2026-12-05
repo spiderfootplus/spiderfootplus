@@ -1,0 +1,20 @@
+id: apache-airflow-exposed
+info:
+  name: Apache Airflow health endpoint exposed
+  severity: medium
+  description: >
+    An Apache Airflow instance answers /health unauthenticated, disclosing the state of
+    its metadatabase and scheduler. A reachable Airflow confirms an orchestration
+    platform is internet-facing; its web UI and API are a frequent target.
+  tags: [exposure, airflow, orchestration, misconfig]
+http:
+  - method: GET
+    path: ["/health"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"metadatabase"', '"scheduler"', '"latest_scheduler_heartbeat"']
+        condition: and

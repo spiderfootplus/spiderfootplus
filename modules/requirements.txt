@@ -1,0 +1,22 @@
+# Python dependencies for the legacy Python modules (only needed for a
+# build with `--features legacy`). Modern, unpinned-upper-bound versions:
+# the original pins are what broke installs on Python 3.12+.
+requests>=2.31
+dnspython>=2.4
+netaddr>=1.0
+publicsuffixlist>=1.0
+beautifulsoup4>=4.12
+lxml>=5.0
+pyOpenSSL>=24.0
+cryptography>=42.0
+ipwhois>=1.2
+phonenumbers>=8.13
+networkx>=3.0
+python-whois>=0.9
+pysocks>=1.7
+ExifRead>=3.0
+adblockparser>=0.7
+pypdf>=4.0
+python-docx>=1.1
+python-pptx>=1.0
+openpyxl>=3.1

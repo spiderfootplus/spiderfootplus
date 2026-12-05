@@ -1,0 +1,20 @@
+id: argocd-exposed
+info:
+  name: Argo CD API exposed
+  severity: medium
+  description: >
+    An Argo CD server answers /api/version unauthenticated, disclosing its version and
+    toolchain. Argo CD controls Kubernetes deployments; an internet-reachable instance
+    broadens the attack surface of the cluster it manages.
+  tags: [exposure, argocd, kubernetes, cicd, misconfig]
+http:
+  - method: GET
+    path: ["/api/version"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"KustomizeVersion"', '"HelmVersion"', '"KubectlVersion"']
+        condition: and

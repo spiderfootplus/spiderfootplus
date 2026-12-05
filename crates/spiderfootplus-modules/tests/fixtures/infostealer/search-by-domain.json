@@ -1,0 +1,16 @@
+{
+ "total": 1200,
+ "totalStealers": 1200,
+ "employees": 40,
+ "users": 1160,
+ "third_parties": 0,
+ "last_employee_compromised": "2026-11-02T10:15:00.000Z",
+ "last_user_compromised": "2026-11-20T08:00:00.000Z",
+ "stealerFamilies": {
+  "total": 1200,
+  "RedLine": 700,
+  "Lumma": 350,
+  "Generic Stealer": 150,
+  "Raccoon": 0
+ }
+}

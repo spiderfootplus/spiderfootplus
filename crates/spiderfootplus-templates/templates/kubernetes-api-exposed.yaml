@@ -1,0 +1,20 @@
+id: kubernetes-api-exposed
+info:
+  name: Kubernetes API server version exposed
+  severity: medium
+  description: >
+    A Kubernetes API server answers /version unauthenticated, disclosing its exact
+    build. That reveals the cluster's version (for matching known CVEs) and that the API
+    is internet-reachable; the control plane should not be publicly exposed.
+  tags: [exposure, kubernetes, misconfig]
+http:
+  - method: GET
+    path: ["/version"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"gitVersion"', '"buildDate"', '"goVersion"']
+        condition: and

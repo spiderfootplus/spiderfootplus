@@ -1,0 +1,17 @@
+id: apache-server-info
+info:
+  name: Apache server-info exposed
+  severity: low
+  description: Apache mod_info is enabled and readable, revealing modules and configuration.
+  tags: [exposure, apache, info]
+http:
+  - method: GET
+    path: ["/server-info"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Apache Server Information", "Server Settings"]
+        condition: or

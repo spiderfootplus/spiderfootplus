@@ -1,0 +1,16 @@
+id: cert_expiring_soon
+version: 1
+meta:
+  name: TLS certificate expiring soon
+  description: >
+    A certificate is close to expiry. If it lapses the service will fail to
+    establish TLS and clients will see errors.
+  risk: MEDIUM
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: SSL_CERTIFICATE_EXPIRING
+aggregation:
+  field: data
+headline: "TLS certificate expiring soon: {data}"

@@ -1,0 +1,2 @@
+https://cavalier.hudsonrock.com/api/json/v2/osint-tools/search-by-domain?domain=<domain>
+Response shape recorded 2026-12-03; trimmed to the fields the module reads and anonymised (counts, dates and families are illustrative).

@@ -1,0 +1,15 @@
+id: ds-store-exposed
+info:
+  name: Exposed .DS_Store file
+  severity: low
+  tags: [exposure, misconfig]
+http:
+  - method: GET
+    path: ["/.DS_Store"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Bud1"]

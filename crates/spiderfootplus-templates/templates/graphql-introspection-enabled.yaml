@@ -1,0 +1,23 @@
+id: graphql-introspection-enabled
+info:
+  name: GraphQL introspection enabled
+  severity: low
+  description: >
+    The GraphQL endpoint answers introspection queries, exposing its full schema
+    (every type, field and mutation). That hands an attacker a complete map of the
+    API surface; introspection is normally disabled in production.
+  tags: [exposure, graphql, misconfig]
+http:
+  - method: POST
+    path: ["/graphql", "/api/graphql", "/v1/graphql", "/query"]
+    headers:
+      Content-Type: application/json
+    body: '{"query":"query{__schema{queryType{name}}}"}'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["__schema", "queryType"]
+        condition: and

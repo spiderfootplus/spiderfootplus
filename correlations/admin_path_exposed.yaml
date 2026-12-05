@@ -1,0 +1,20 @@
+id: admin_path_exposed
+version: 1
+meta:
+  name: Administrative path exposed
+  description: >
+    A path commonly used for administration or holding secrets was linked or
+    discovered on a web host. Confirm it is not reachable without
+    authentication.
+  risk: LOW
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: LINKED_URL_INTERNAL
+      - method: regex
+        field: data
+        value: 'https?://[^/]+/(admin|wp-admin|phpmyadmin|\.git|\.env)(/|$)'
+aggregation:
+  field: data
+headline: "Administrative path exposed: {data}"

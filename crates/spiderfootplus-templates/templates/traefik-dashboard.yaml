@@ -1,0 +1,17 @@
+id: traefik-dashboard
+info:
+  name: Traefik dashboard exposed
+  severity: low
+  description: A Traefik dashboard is reachable from the internet.
+  tags: [exposure, panel, proxy]
+http:
+  - method: GET
+    path: ["/dashboard/", "/"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Traefik"]

@@ -1,0 +1,20 @@
+id: hadoop-yarn-exposed
+info:
+  name: Hadoop YARN ResourceManager exposed
+  severity: high
+  description: >
+    A Hadoop YARN ResourceManager answers /ws/v1/cluster/info unauthenticated,
+    disclosing its version and cluster state. An open YARN REST API commonly permits
+    unauthenticated application submission, a well-known cryptomining/RCE vector.
+  tags: [exposure, hadoop, yarn, bigdata, misconfig, unauth]
+http:
+  - method: GET
+    path: ["/ws/v1/cluster/info"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"clusterInfo"', '"resourceManagerVersion"', '"hadoopVersion"']
+        condition: and

@@ -1,0 +1,95 @@
+name: Spiderfootplus scan
+description: >
+  Map an attack surface you own with Spiderfootplus, upload the findings to
+  GitHub code scanning as SARIF, and fail the job on findings at or above a
+  severity.
+author: OSINTverse
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  target:
+    description: The target to scan (a domain, IP, netblock, …). Scan only what you own or are authorised to assess.
+    required: true
+  profile:
+    description: Scan profile (quick, standard, web, passive, full or a saved one). passive sends nothing to the target's own servers.
+    required: false
+    default: passive
+  fail-on:
+    description: Fail the step when a finding of this severity or worse turns up (critical, high, medium, low, info). Empty never fails on findings.
+    required: false
+    default: ""
+  sarif-file:
+    description: Where to write the SARIF file for github/codeql-action/upload-sarif.
+    required: false
+    default: spiderfootplus.sarif
+  args:
+    description: Extra arguments for `spiderfootplus scan`, e.g. "--skip staging.example.com --set port_scan.ports=top100".
+    required: false
+    default: ""
+  version:
+    description: Release tag to install, e.g. v0.9.0 (default latest).
+    required: false
+    default: latest
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF file.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  findings:
+    description: Number of findings in the scan.
+    value: ${{ steps.scan.outputs.findings }}
+  grade:
+    description: The scan's posture grade (A-F).
+    value: ${{ steps.scan.outputs.grade }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Spiderfootplus
+      shell: bash
+      env:
+        SPIDERFOOTPLUS_VERSION: ${{ inputs.version }}
+        SPIDERFOOTPLUS_INSTALL_DIR: ${{ runner.temp }}/spiderfootplus/bin
+      run: |
+        case "$RUNNER_OS" in
+          Linux|macOS) ;;
+          *) echo "::error::the Spiderfootplus action runs on Linux and macOS runners"; exit 1 ;;
+        esac
+        curl -fsSL "https://raw.githubusercontent.com/spiderfootplus/spiderfootplus/main/scripts/install.sh" | sh
+        echo "$SPIDERFOOTPLUS_INSTALL_DIR" >> "$GITHUB_PATH"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        PROFILE: ${{ inputs.profile }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF: ${{ inputs.sarif-file }}
+        EXTRA: ${{ inputs.args }}
+        SPIDERFOOTPLUS_DATABASE: ${{ runner.temp }}/spiderfootplus/scans.db
+      run: |
+        set +e
+        gate=()
+        if [ -n "$FAIL_ON" ]; then gate=(--fail-on "$FAIL_ON"); fi
+        # EXTRA is split on spaces on purpose: it holds separate arguments.
+        # shellcheck disable=SC2086
+        spiderfootplus scan "$TARGET" -p "$PROFILE" --out "$SARIF" "${gate[@]}" $EXTRA
+        code=$?
+        set -e
+        echo "sarif-file=$SARIF" >> "$GITHUB_OUTPUT"
+        if [ -f "$SARIF" ]; then
+          n=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['runs'][0]['results']))" "$SARIF" 2>/dev/null || echo 0)
+          echo "findings=$n" >> "$GITHUB_OUTPUT"
+        fi
+        grade=$(spiderfootplus report last -o json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('posture',{}).get('grade',''))" 2>/dev/null || true)
+        echo "grade=$grade" >> "$GITHUB_OUTPUT"
+        {
+          echo "### Spiderfootplus: $TARGET"
+          echo
+          echo "Grade **${grade:-?}**, ${n:-0} finding(s). SARIF: \`$SARIF\`."
+        } >> "$GITHUB_STEP_SUMMARY"
+        # 5 = findings at or above fail-on; anything else non-zero is an error.
+        exit "$code"

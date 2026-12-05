@@ -1,0 +1,17 @@
+id: grafana-panel
+info:
+  name: Grafana panel exposed
+  severity: low
+  description: A Grafana login page is reachable from the internet.
+  tags: [exposure, panel, monitoring]
+http:
+  - method: GET
+    path: ["/login"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Grafana", "grafana-app"]
+        condition: or

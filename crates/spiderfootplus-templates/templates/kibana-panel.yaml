@@ -1,0 +1,17 @@
+id: kibana-panel
+info:
+  name: Kibana panel exposed
+  severity: low
+  description: A Kibana interface is reachable from the internet.
+  tags: [exposure, panel, kibana, monitoring]
+http:
+  - method: GET
+    path: ["/app/kibana", "/"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["kbn-version", "kbn-name", "Kibana"]
+        condition: or

@@ -1,0 +1,16 @@
+id: svn-entries-exposed
+info:
+  name: Exposed .svn/entries
+  severity: medium
+  tags: [exposure, svn]
+http:
+  - method: GET
+    path: ["/.svn/entries", "/.svn/wc.db"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ["^\\d+\\s*$|SQLite format|svn:"]

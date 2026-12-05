@@ -1,0 +1,33 @@
+# Spiderfootplus configuration. `spiderfootplus init` writes this file to your
+# configuration folder; a spiderfootplus.yaml in the current folder is used instead when
+# there is one, and -c (or SPIDERFOOTPLUS_CONFIG) names any other file.
+# `spiderfootplus config` shows which file is in use. Every value here can also be set
+# from the environment (SPIDERFOOTPLUS_DATABASE, SPIDERFOOTPLUS_PROXY,
+# SPIDERFOOTPLUS_API_KEY_SHODAN=..., SPIDERFOOTPLUS_LEGACY_MODULES=...).
+
+# Where scans are stored. Default: spiderfootplus.db in your data folder, so every
+# folder sees the same scans (`spiderfootplus config` shows the path).
+# database: /path/to/spiderfootplus.db
+max_concurrency: 64       # handlers running at once, across all modules
+module_concurrency: 8     # handlers one module may run at once (1 = one at a time)
+http_timeout_secs: 20
+per_host_limit: 4         # HTTP requests in flight to one host
+http_retries: 2           # retries after a 429 or 503
+# proxy: socks5://127.0.0.1:9050   # Tor
+# Legacy Python modules (needs a build with the `legacy` feature):
+# legacy_modules_dir: modules/legacy
+
+# API keys: prefer `spiderfootplus keys set <module>`, which stores them encrypted.
+# Keys here are plain text and take precedence over the key store. By module name
+# without the sfp_ prefix:
+# api_keys:
+#   shodan: "..."
+#   hunter: "..."
+#   virustotal: "..."
+
+# Per-module option overrides, for example:
+# modules:
+#   port_scan:
+#     ports: "21,22,25,80,443,8080,8443"
+#   dns_resolve:
+#     validatereverse: "true"

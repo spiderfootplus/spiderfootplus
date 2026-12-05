@@ -1,0 +1,19 @@
+id: software_end_of_life
+version: 1
+meta:
+  name: Unsupported software version in use
+  description: >
+    A host runs a release of a web server, language runtime, CMS or library
+    whose upstream support has ended, so newly found security flaws in it
+    are no longer fixed by the vendor. Versions are taken from what the
+    host itself discloses; operating-system packages sometimes carry
+    backported fixes, which the advertised version does not show.
+  risk: MEDIUM
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: SOFTWARE_END_OF_LIFE
+aggregation:
+  field: entity.data
+headline: "Unsupported software: {entity.data}"

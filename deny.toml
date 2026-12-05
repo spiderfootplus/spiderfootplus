@@ -1,0 +1,64 @@
+# cargo-deny configuration — supply-chain gate for Spiderfootplus.
+# Run locally with:  cargo deny check
+# Schema v2 (cargo-deny >= 0.14): all advisories error by default; licenses are
+# an allow-list (anything not listed is denied).
+
+[advisories]
+# RUSTSEC advisory database. Unlisted = error; vulnerabilities fail the check.
+# The entries below are advisories in TRANSITIVE dependencies (not Better
+# Spider's own code) for which no semver-compatible fix is available yet. They
+# are documented here openly rather than hidden, and are low real-world impact
+# for this tool's usage. Each is tracked and will be dropped as upstream fixes
+# land (Dependabot bumps the deps). Revisit this list every release.
+ignore = [
+    # --- TLS stack: pulled in transitively via reqwest (rustls-tls). ---
+    "RUSTSEC-2026-0346", # rustls: Debug impls could expose TLS secrets — we never Debug-print rustls session values.
+    "RUSTSEC-2026-0349", # rustls: ServerHello downgrade — client-side; outbound probe connections only.
+    "RUSTSEC-2026-0098", # rustls-webpki: URI name-constraint handling.
+    "RUSTSEC-2026-0099", # rustls-webpki: wildcard name-constraint handling.
+    "RUSTSEC-2026-0104", # rustls-webpki: panic parsing a malformed CRL.
+    "RUSTSEC-2026-0382", # rustls-webpki: distrusted-intermediate acceptance.
+    # --- DNS stack: via hickory-resolver. ---
+    "RUSTSEC-2026-0119", # hickory-proto: O(n^2) name compression (encoding DoS).
+    # --- Unmaintained (informational; no vulnerability). ---
+    "RUSTSEC-2025-0134", # rustls-pemfile unmaintained (transitive).
+    "RUSTSEC-2024-0449", # unsafe-libyaml unmaintained (via serde_yaml) — migrate to a maintained YAML crate.
+]
+
+[licenses]
+# Permissive-only allow-list. A copyleft (GPL/AGPL/…) transitive dependency is
+# deliberately NOT listed, so it fails CI and forces a conscious decision.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+    "OpenSSL",
+]
+confidence-threshold = 0.9
+
+# Example: clarify a crate whose license cannot be auto-detected.
+# [[licenses.clarify]]
+# name = "ring"
+# expression = "MIT AND ISC AND OpenSSL"
+# license-files = [{ path = "LICENSE", hash = 0xbd0eed23 }]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Internal workspace crates are path-deps without a version ("*"); that's fine.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

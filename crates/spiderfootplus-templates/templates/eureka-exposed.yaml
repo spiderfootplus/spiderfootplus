@@ -1,0 +1,20 @@
+id: eureka-exposed
+info:
+  name: Netflix Eureka registry exposed
+  severity: medium
+  description: >
+    A Eureka service registry answers /eureka/apps unauthenticated, enumerating every
+    registered microservice with its internal host and port. This maps an organization's
+    internal service topology to anyone on the internet.
+  tags: [exposure, eureka, microservices, misconfig, unauth]
+http:
+  - method: GET
+    path: ["/eureka/apps"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["<applications>", "versions__delta", "apps__hashcode"]
+        condition: and

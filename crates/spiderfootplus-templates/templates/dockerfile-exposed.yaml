@@ -1,0 +1,16 @@
+id: dockerfile-exposed
+info:
+  name: Dockerfile or docker-compose exposed
+  severity: low
+  tags: [exposure, docker]
+http:
+  - method: GET
+    path: ["/Dockerfile", "/docker-compose.yml", "/docker-compose.yaml"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ["(?m)^(FROM|RUN|CMD|ENTRYPOINT) |(?m)^services:|(?m)^version:\\s*['\"]?[0-9]"]

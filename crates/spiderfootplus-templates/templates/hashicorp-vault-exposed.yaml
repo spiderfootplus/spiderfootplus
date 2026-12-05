@@ -1,0 +1,19 @@
+id: hashicorp-vault-exposed
+info:
+  name: HashiCorp Vault API exposed
+  severity: high
+  description: >
+    A HashiCorp Vault server answers /v1/sys/health unauthenticated, disclosing its
+    seal state, version and cluster identity. Vault holds an organization's secrets and
+    its API should never be internet-reachable; an unsealed, exposed Vault is a direct
+    path to credential compromise.
+  tags: [exposure, secrets, vault, misconfig, unauth]
+http:
+  - method: GET
+    path: ["/v1/sys/health"]
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words: ['"sealed"', '"server_time_utc"', '"cluster_name"']
+        condition: and

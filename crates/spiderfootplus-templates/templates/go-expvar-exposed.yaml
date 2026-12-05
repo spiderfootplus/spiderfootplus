@@ -1,0 +1,20 @@
+id: go-expvar-exposed
+info:
+  name: Go expvar debug endpoint exposed
+  severity: low
+  description: >
+    Go's expvar endpoint (/debug/vars) is reachable, publishing the process command
+    line and memory statistics as JSON. It discloses internal details (paths, flags,
+    runtime state) that aid an attacker; it should not be public.
+  tags: [exposure, debug, golang, misconfig]
+http:
+  - method: GET
+    path: ["/debug/vars"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"cmdline"', '"memstats"']
+        condition: and

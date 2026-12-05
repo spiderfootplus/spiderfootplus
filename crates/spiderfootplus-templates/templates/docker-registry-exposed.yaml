@@ -1,0 +1,16 @@
+id: docker-registry-exposed
+info:
+  name: Docker registry catalog exposed
+  severity: high
+  description: An unauthenticated Docker registry API exposes its image catalog.
+  tags: [exposure, docker, registry, unauth]
+http:
+  - method: GET
+    path: ["/v2/_catalog"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["repositories"]

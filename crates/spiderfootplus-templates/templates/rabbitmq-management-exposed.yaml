@@ -1,0 +1,18 @@
+id: rabbitmq-management-exposed
+info:
+  name: RabbitMQ management UI exposed
+  severity: low
+  description: >
+    A RabbitMQ management interface is reachable from the internet. The management plugin
+    exposes queues, exchanges and users, and is commonly left on default credentials.
+  tags: [exposure, rabbitmq, messaging, panel]
+http:
+  - method: GET
+    path: ["/"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["RabbitMQ Management"]

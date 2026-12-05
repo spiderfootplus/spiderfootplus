@@ -1,0 +1,12 @@
+id: dir-listing-enabled
+info:
+  name: Directory listing enabled
+  severity: low
+  tags: [exposure, misconfig]
+http:
+  - method: GET
+    path: ["/"]
+    matchers:
+      - type: word
+        part: body
+        words: ["Index of /", "<title>Index of"]

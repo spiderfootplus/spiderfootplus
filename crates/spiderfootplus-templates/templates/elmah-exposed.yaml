@@ -1,0 +1,17 @@
+id: elmah-exposed
+info:
+  name: Exposed ELMAH error log
+  severity: medium
+  description: An ELMAH (ASP.NET) error log is readable, leaking stack traces and internal details.
+  tags: [exposure, logs, aspnet]
+http:
+  - method: GET
+    path: ["/elmah.axd"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Error Log for", "ELMAH"]
+        condition: or

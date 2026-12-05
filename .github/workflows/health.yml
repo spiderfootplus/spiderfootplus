@@ -1,0 +1,93 @@
+name: module-health
+
+# Nightly: run every module on a known-good input and check that its data
+# source still answers (`spiderfootplus health`). Results go to:
+#   - the `status` branch as health.json (public, read by the website), and
+#   - one open issue labelled `module-health`, updated while sources fail and
+#     closed when they all recover.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: module-health
+  cancel-in-progress: false
+
+jobs:
+  health:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # push health.json to the status branch
+      issues: write # open, update or close the module-health issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
+      - run: cargo build --release --locked -p spiderfootplus-cli
+
+      - name: Check sources
+        id: check
+        shell: bash
+        run: |
+          set +e
+          ./target/release/spiderfootplus health --json --user-agent "spiderfootplus-health (+https://spiderfootplus.com)" > health.json
+          code=$?
+          set -e
+          # 4 = a source is failing; anything else non-zero is a crash.
+          if [ "$code" -ne 0 ] && [ "$code" -ne 4 ]; then exit "$code"; fi
+          echo "failed=$(jq '[.results[] | select(.status == "empty" or .status == "error" or .status == "timeout")] | length' health.json)" >> "$GITHUB_OUTPUT"
+          jq -r '.results[] | "\(.status)\t\(.module)\t\(.detail // "")"' health.json
+
+      - name: Publish health.json to the status branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp health.json "$RUNNER_TEMP/health.json"
+          if git ls-remote --exit-code --heads origin status >/dev/null; then
+            git fetch --depth 1 origin status
+            git switch status
+          else
+            git switch --orphan status
+            git rm -rfq . || true
+          fi
+          cp "$RUNNER_TEMP/health.json" health.json
+          git add health.json
+          git commit -qm "Module health $(date -u +%F)" || exit 0
+          git push origin status
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED: ${{ steps.check.outputs.failed }}
+        shell: bash
+        run: |
+          gh label create module-health --color B60205 --description "Nightly source check" 2>/dev/null || true
+          issue=$(gh issue list --label module-health --state open --json number -q '.[0].number')
+          if [ "$FAILED" = "0" ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "All sources healthy again ($(date -u +%F))."
+            fi
+            exit 0
+          fi
+          {
+            echo "The nightly check found **$FAILED** module(s) whose data source is failing."
+            echo "Run \`spiderfootplus health -m <module>\` to reproduce."
+            echo
+            echo "| status | module | input | detail |"
+            echo "| --- | --- | --- | --- |"
+            jq -r '.results[] | select(.status != "ok" and .status != "skipped")
+              | "| \(.status) | `\(.module)` | `\(.input)` | \((.detail // "") | gsub("\\|"; "/") | .[0:160]) |"' health.json
+            echo
+            echo "_Updated $(date -u '+%F %H:%M') UTC by the module-health workflow._"
+          } > body.md
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file body.md
+          else
+            gh issue create --title "Module health: data sources failing" --label module-health --body-file body.md
+          fi

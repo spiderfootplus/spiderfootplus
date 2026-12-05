@@ -1,0 +1,1295 @@
+# Technology fingerprints for the tech_detect module.
+#
+# Each entry names one technology and the signals that reveal it. Every
+# signal is a regular expression; a named group `v` captures the version
+# when the signal exposes one.
+#
+#   headers:  response header name (lower case) -> pattern on its value
+#   cookies:  pattern on cookie names
+#   meta:     <meta name="..."> -> pattern on its content
+#   html:     pattern on the page body
+#   scripts:  pattern on <script src="..."> URLs
+#   implies:  other entries that are present whenever this one is
+#   lifecycle: key into lifecycle.yaml, for support-status checks
+
+# ---------------------------------------------------------------- web servers
+- name: nginx
+  category: Web server
+  lifecycle: nginx
+  headers:
+    server: '(?i)^nginx(?:/(?P<v>\d+\.\d+(?:\.\d+)?))?'
+
+- name: Apache HTTP Server
+  category: Web server
+  lifecycle: apache
+  headers:
+    server: '(?i)^apache(?:/(?P<v>\d+\.\d+(?:\.\d+)?))?'
+
+- name: Microsoft IIS
+  category: Web server
+  lifecycle: iis
+  headers:
+    server: '(?i)^microsoft-iis(?:/(?P<v>\d+\.\d+))?'
+  implies: [Windows Server]
+
+- name: LiteSpeed
+  category: Web server
+  headers:
+    server: '(?i)^litespeed'
+
+- name: OpenResty
+  category: Web server
+  headers:
+    server: '(?i)^openresty(?:/(?P<v>[\d.]+))?'
+  implies: [nginx]
+
+- name: Caddy
+  category: Web server
+  headers:
+    server: '(?i)^caddy'
+
+- name: Apache Tomcat
+  category: Web server
+  lifecycle: tomcat
+  headers:
+    server: '(?i)apache-coyote|tomcat(?:/(?P<v>\d+\.\d+(?:\.\d+)?))?'
+  html:
+    - '(?i)<title>Apache Tomcat/(?P<v>\d+\.\d+\.\d+)'
+  implies: [Java]
+
+- name: Jetty
+  category: Web server
+  headers:
+    server: '(?i)^jetty(?:\((?P<v>[\d.]+))?'
+  implies: [Java]
+
+- name: Gunicorn
+  category: Web server
+  headers:
+    server: '(?i)^gunicorn(?:/(?P<v>[\d.]+))?'
+  implies: [Python]
+
+- name: Kestrel
+  category: Web server
+  headers:
+    server: '(?i)^kestrel'
+  implies: [ASP.NET]
+
+- name: Envoy
+  category: Reverse proxy
+  headers:
+    server: '(?i)^envoy'
+    x-envoy-upstream-service-time: '.'
+
+- name: Varnish
+  category: Cache
+  headers:
+    via: '(?i)varnish'
+    x-varnish: '.'
+
+- name: OpenSSL
+  category: Library
+  lifecycle: openssl
+  headers:
+    server: '(?i)openssl/(?P<v>\d+\.\d+\.\d+[a-z]?)'
+
+# ------------------------------------------------------------ languages / OS
+- name: PHP
+  category: Language
+  lifecycle: php
+  headers:
+    x-powered-by: '(?i)php(?:/(?P<v>\d+\.\d+(?:\.\d+)?))?'
+    server: '(?i)php/(?P<v>\d+\.\d+(?:\.\d+)?)'
+  cookies:
+    - '^PHPSESSID$'
+
+- name: ASP.NET
+  category: Framework
+  headers:
+    x-powered-by: '(?i)^asp\.net'
+    x-aspnet-version: '(?P<v>[\d.]+)'
+    x-aspnetmvc-version: '.'
+  cookies:
+    - '^ASP\.NET_SessionId$'
+    - '^\.AspNetCore\.'
+  html:
+    - '(?i)<input[^>]+name="__VIEWSTATE"'
+
+- name: Java
+  category: Language
+  cookies:
+    - '^JSESSIONID$'
+
+- name: Python
+  category: Language
+
+- name: Windows Server
+  category: Operating system
+
+- name: Express
+  category: Framework
+  headers:
+    x-powered-by: '(?i)^express'
+  implies: [Node.js]
+
+- name: Node.js
+  category: Language
+
+- name: Next.js
+  category: Framework
+  headers:
+    x-powered-by: '(?i)^next\.js(?: (?P<v>[\d.]+))?'
+    x-nextjs-cache: '.'
+  html:
+    - '<script[^>]+id="__NEXT_DATA__"'
+    - '/_next/static/'
+  implies: [React]
+
+- name: Nuxt
+  category: Framework
+  html:
+    - '<div id="__nuxt"'
+    - '/_nuxt/'
+  implies: [Vue.js]
+
+- name: Django
+  category: Framework
+  cookies:
+    - '^csrftoken$'
+    - '^django_language$'
+  html:
+    - '(?i)<input[^>]+name="csrfmiddlewaretoken"'
+  implies: [Python]
+
+- name: Flask
+  category: Framework
+  headers:
+    server: '(?i)werkzeug(?:/(?P<v>[\d.]+))?'
+  implies: [Python]
+
+- name: Laravel
+  category: Framework
+  cookies:
+    - '^laravel_session$'
+    - '^XSRF-TOKEN$'
+  implies: [PHP]
+
+- name: Ruby on Rails
+  category: Framework
+  headers:
+    x-runtime: '^\d+\.\d+$'
+  cookies:
+    - '^_[a-z0-9_]+_session$'
+  html:
+    - '<meta name="csrf-param" content="authenticity_token"'
+
+- name: Spring
+  category: Framework
+  html:
+    - 'Whitelabel Error Page'
+  implies: [Java]
+
+# ------------------------------------------------------------------- CMS
+- name: WordPress
+  category: CMS
+  lifecycle: wordpress
+  meta:
+    generator: '(?i)^wordpress(?: (?P<v>\d+\.\d+(?:\.\d+)?))?'
+  html:
+    - '/wp-content/'
+    - '/wp-includes/'
+  headers:
+    link: '(?i)rel="https://api\.w\.org/"'
+  implies: [PHP, MySQL]
+
+- name: Drupal
+  category: CMS
+  lifecycle: drupal
+  meta:
+    generator: '(?i)^drupal(?: (?P<v>\d+(?:\.\d+)?))?'
+  headers:
+    x-generator: '(?i)^drupal(?: (?P<v>\d+(?:\.\d+)?))?'
+    x-drupal-cache: '.'
+    x-drupal-dynamic-cache: '.'
+  html:
+    - '/sites/default/files/'
+  implies: [PHP]
+
+- name: Joomla
+  category: CMS
+  lifecycle: joomla
+  meta:
+    generator: '(?i)^joomla!?(?: (?P<v>\d+(?:\.\d+)?))?'
+  html:
+    - '/media/jui/'
+    - '/components/com_'
+  implies: [PHP]
+
+- name: Ghost
+  category: CMS
+  meta:
+    generator: '(?i)^ghost(?: (?P<v>[\d.]+))?'
+
+- name: TYPO3
+  category: CMS
+  meta:
+    generator: '(?i)^typo3(?: cms)?(?: (?P<v>[\d.]+))?'
+  implies: [PHP]
+
+- name: Wix
+  category: Website builder
+  meta:
+    generator: '(?i)^wix\.com'
+  headers:
+    x-wix-request-id: '.'
+
+- name: Squarespace
+  category: Website builder
+  html:
+    - 'static1\.squarespace\.com'
+
+- name: Webflow
+  category: Website builder
+  meta:
+    generator: '(?i)^webflow'
+  html:
+    - 'data-wf-page='
+
+- name: Hugo
+  category: Static site generator
+  meta:
+    generator: '(?i)^hugo(?: (?P<v>[\d.]+))?'
+
+- name: Gatsby
+  category: Static site generator
+  meta:
+    generator: '(?i)^gatsby(?: (?P<v>[\d.]+))?'
+  html:
+    - '<div id="___gatsby"'
+  implies: [React]
+
+- name: Jekyll
+  category: Static site generator
+  meta:
+    generator: '(?i)^jekyll(?: v?(?P<v>[\d.]+))?'
+
+- name: Docusaurus
+  category: Static site generator
+  meta:
+    generator: '(?i)^docusaurus(?: v?(?P<v>[\d.]+))?'
+  implies: [React]
+
+# ------------------------------------------------------------- e-commerce
+- name: Shopify
+  category: E-commerce
+  headers:
+    x-shopid: '.'
+    x-shopify-stage: '.'
+  html:
+    - 'cdn\.shopify\.com'
+
+- name: WooCommerce
+  category: E-commerce
+  html:
+    - '/wp-content/plugins/woocommerce/'
+  implies: [WordPress]
+
+- name: Magento
+  category: E-commerce
+  cookies:
+    - '^frontend$'
+  html:
+    - '/static/version\d+/frontend/'
+    - 'Mage\.Cookies'
+  headers:
+    x-magento-cache-debug: '.'
+  implies: [PHP]
+
+- name: PrestaShop
+  category: E-commerce
+  meta:
+    generator: '(?i)^prestashop'
+  cookies:
+    - '^PrestaShop-'
+  implies: [PHP]
+
+# --------------------------------------------------------- JS libraries
+- name: jQuery
+  category: JavaScript library
+  lifecycle: jquery
+  scripts:
+    - 'jquery[.-](?P<v>\d+\.\d+\.\d+)(?:\.min|\.slim)*\.js'
+    - '/jquery/(?P<v>\d+\.\d+\.\d+)/'
+    - 'jquery(?:\.min)?\.js\?ver=(?P<v>\d+\.\d+\.\d+)'
+    - '(?i)/jquery(?:\.min)?\.js'
+
+- name: jQuery UI
+  category: JavaScript library
+  scripts:
+    - 'jquery-ui[.-](?P<v>\d+\.\d+\.\d+)'
+    - '/jqueryui/(?P<v>\d+\.\d+\.\d+)/'
+  implies: [jQuery]
+
+- name: Bootstrap
+  category: UI framework
+  lifecycle: bootstrap
+  scripts:
+    - 'bootstrap[.-](?P<v>\d+\.\d+\.\d+)(?:\.bundle)?(?:\.min)?\.js'
+    - '/bootstrap/(?P<v>\d+\.\d+\.\d+)/'
+    - '(?i)/bootstrap(?:\.bundle)?(?:\.min)?\.js'
+
+- name: AngularJS
+  category: JavaScript framework
+  lifecycle: angularjs
+  scripts:
+    - 'angular[.-](?P<v>1\.\d+\.\d+)(?:\.min)?\.js'
+    - '/angularjs/(?P<v>1\.\d+\.\d+)/'
+  html:
+    - '\sng-app[=\s>]'
+
+- name: Angular
+  category: JavaScript framework
+  html:
+    - '<[a-z-]+[^>]+ng-version="(?P<v>\d+\.\d+\.\d+)"'
+
+- name: React
+  category: JavaScript framework
+  html:
+    - 'data-reactroot'
+  scripts:
+    - 'react(?:-dom)?[.-](?P<v>\d+\.\d+\.\d+)'
+    - '/react(?:-dom)?@(?P<v>\d+\.\d+\.\d+)/'
+
+- name: Vue.js
+  category: JavaScript framework
+  html:
+    - '\sdata-v-[0-9a-f]{8}'
+  scripts:
+    - 'vue(?:\.min)?[.-](?P<v>\d+\.\d+\.\d+)'
+    - '/vue@(?P<v>\d+\.\d+\.\d+)/'
+
+- name: Svelte
+  category: JavaScript framework
+  html:
+    - 'class="[^"]*svelte-[a-z0-9]{6}'
+
+- name: Alpine.js
+  category: JavaScript framework
+  scripts:
+    - 'alpinejs@?(?P<v>\d+\.\d+\.\d+)?'
+
+- name: Lodash
+  category: JavaScript library
+  scripts:
+    - 'lodash(?:\.min)?[.-]?(?P<v>\d+\.\d+\.\d+)?(?:\.min)?\.js'
+
+- name: Moment.js
+  category: JavaScript library
+  scripts:
+    - 'moment(?:\.min)?[.-]?(?P<v>\d+\.\d+\.\d+)?(?:\.min)?\.js'
+
+- name: core-js
+  category: JavaScript library
+  scripts:
+    - 'core-js'
+
+# ------------------------------------------------------------- CDN / edge
+- name: Cloudflare
+  category: CDN
+  headers:
+    server: '(?i)^cloudflare'
+    cf-ray: '.'
+  cookies:
+    - '^__cf_bm$'
+    - '^__cfruid$'
+
+- name: Amazon CloudFront
+  category: CDN
+  headers:
+    x-amz-cf-id: '.'
+    via: '(?i)cloudfront'
+
+- name: Fastly
+  category: CDN
+  headers:
+    x-served-by: '(?i)cache-[a-z]{3}'
+    fastly-debug-digest: '.'
+
+- name: Akamai
+  category: CDN
+  headers:
+    server: '(?i)^akamaighost'
+    x-akamai-transformed: '.'
+
+- name: Azure Front Door
+  category: CDN
+  headers:
+    x-azure-ref: '.'
+
+- name: Google Cloud CDN
+  category: CDN
+  headers:
+    via: '(?i)1\.1 google'
+
+- name: Vercel
+  category: Hosting
+  headers:
+    server: '(?i)^vercel'
+    x-vercel-id: '.'
+
+- name: Netlify
+  category: Hosting
+  headers:
+    server: '(?i)^netlify'
+    x-nf-request-id: '.'
+
+- name: GitHub Pages
+  category: Hosting
+  headers:
+    server: '(?i)^github\.com'
+    x-github-request-id: '.'
+
+- name: Heroku
+  category: Hosting
+  headers:
+    via: '(?i)vegur'
+
+- name: Amazon S3
+  category: Storage
+  headers:
+    server: '(?i)^amazons3'
+    x-amz-request-id: '.'
+
+- name: Amazon ELB
+  category: Load balancer
+  headers:
+    server: '(?i)^awselb'
+  cookies:
+    - '^AWSALB(?:CORS)?$'
+
+- name: Google Frontend
+  category: Hosting
+  headers:
+    server: '(?i)^google frontend'
+
+# ------------------------------------------------------------------- WAF
+- name: Sucuri
+  category: WAF
+  headers:
+    server: '(?i)^sucuri'
+    x-sucuri-id: '.'
+
+- name: Imperva
+  category: WAF
+  headers:
+    x-iinfo: '.'
+    x-cdn: '(?i)incapsula'
+  cookies:
+    - '^incap_ses_'
+    - '^visid_incap_'
+
+- name: F5 BIG-IP
+  category: Load balancer
+  cookies:
+    - '^BIGipServer'
+  headers:
+    server: '(?i)^big-?ip'
+
+- name: AWS WAF
+  category: WAF
+  cookies:
+    - '^aws-waf-token$'
+
+# ------------------------------------------------- analytics / tag managers
+- name: Google Analytics
+  category: Analytics
+  html:
+    - 'googletagmanager\.com/gtag/js\?id=G-'
+    - 'google-analytics\.com/(?:analytics|ga)\.js'
+  cookies:
+    - '^_ga$'
+
+- name: Google Tag Manager
+  category: Tag manager
+  html:
+    - 'googletagmanager\.com/gtm\.js'
+    - 'googletagmanager\.com/ns\.html\?id=GTM-'
+
+- name: Meta Pixel
+  category: Analytics
+  html:
+    - 'connect\.facebook\.net/[a-z_A-Z]+/fbevents\.js'
+
+- name: Hotjar
+  category: Analytics
+  html:
+    - 'static\.hotjar\.com'
+
+- name: Plausible
+  category: Analytics
+  scripts:
+    - 'plausible\.io/js/'
+
+- name: Matomo
+  category: Analytics
+  html:
+    - '(?i)matomo\.js|piwik\.js'
+  cookies:
+    - '^_pk_id\.'
+
+- name: Segment
+  category: Analytics
+  html:
+    - 'cdn\.segment\.com/analytics\.js'
+
+# ------------------------------------------------------- other services
+- name: reCAPTCHA
+  category: Security
+  scripts:
+    - 'google\.com/recaptcha/'
+    - 'recaptcha\.net/recaptcha/'
+
+- name: hCaptcha
+  category: Security
+  scripts:
+    - 'hcaptcha\.com/1/api\.js'
+
+- name: Cloudflare Turnstile
+  category: Security
+  scripts:
+    - 'challenges\.cloudflare\.com/turnstile/'
+
+- name: Stripe
+  category: Payments
+  scripts:
+    - 'js\.stripe\.com'
+
+- name: Intercom
+  category: Live chat
+  html:
+    - 'widget\.intercom\.io'
+
+- name: Zendesk
+  category: Live chat
+  html:
+    - 'static\.zdassets\.com'
+
+- name: HubSpot
+  category: Marketing
+  scripts:
+    - 'js\.hs-scripts\.com'
+    - 'js\.hsforms\.net'
+
+- name: Font Awesome
+  category: Font library
+  html:
+    - '(?i)font-?awesome(?:[./-]|\.min)'
+
+- name: Google Fonts
+  category: Font library
+  html:
+    - 'fonts\.googleapis\.com'
+
+- name: MySQL
+  category: Database
+
+# ======================================================================
+# Expanded signature set (curated). Detection only: headers, cookies,
+# meta generator, script URLs and page markup. No third-party database.
+# ======================================================================
+
+# ---------------------------------------------------------------- more CMS
+- name: Craft CMS
+  category: CMS
+  cookies: ['(?i)^CraftSessionId']
+  meta:
+    generator: '(?i)Craft CMS(?:\s(?P<v>\d+\.\d+(?:\.\d+)?))?'
+
+- name: Umbraco
+  category: CMS
+  cookies: ['(?i)^UMB_UCONTEXT']
+  meta:
+    generator: '(?i)umbraco'
+
+- name: Sitecore
+  category: CMS
+  cookies: ['(?i)^SC_ANALYTICS_GLOBAL_COOKIE']
+
+- name: Adobe Experience Manager
+  category: CMS
+  html:
+    - '(?i)/etc\.clientlibs/|/etc/designs/|/content/dam/'
+
+- name: Concrete CMS
+  category: CMS
+  meta:
+    generator: '(?i)concrete5|Concrete CMS'
+
+- name: MODX
+  category: CMS
+  headers:
+    x-powered-by: '(?i)MODX'
+
+- name: Blogger
+  category: CMS
+  meta:
+    generator: '(?i)blogger'
+  scripts:
+    - '(?i)www\.blogger\.com'
+
+- name: Contentful
+  category: CMS
+  scripts:
+    - '(?i)(?:cdn|images)\.ctfassets\.net'
+
+# ------------------------------------------------- more static generators
+- name: MkDocs
+  category: Static site generator
+  meta:
+    generator: '(?i)mkdocs(?:\s(?P<v>[\d.]+))?'
+
+- name: Eleventy
+  category: Static site generator
+  meta:
+    generator: '(?i)eleventy'
+
+- name: Astro
+  category: Static site generator
+  meta:
+    generator: '(?i)astro(?:\sv?(?P<v>[\d.]+))?'
+  html:
+    - '(?i)<astro-island|astro-'
+
+- name: Framer
+  category: Website builder
+  scripts:
+    - '(?i)framerusercontent\.com|events\.framer\.com'
+  html:
+    - '(?i)__framer'
+
+# --------------------------------------------- more JS frameworks/libraries
+- name: Ember.js
+  category: JavaScript framework
+  scripts:
+    - '(?i)/ember(?:\.min)?(?:-\d)?\.js'
+  html:
+    - '(?i)id="ember\d'
+
+- name: Backbone.js
+  category: JavaScript library
+  scripts:
+    - '(?i)/backbone(?:\.min)?\.js'
+
+- name: Preact
+  category: JavaScript framework
+  scripts:
+    - '(?i)/preact(?:@(?P<v>[\d.]+))?'
+
+- name: Lit
+  category: JavaScript framework
+  scripts:
+    - '(?i)lit-element|lit-html|/lit@(?P<v>[\d.]+)'
+
+- name: Stimulus
+  category: JavaScript framework
+  html:
+    - '(?i)\sdata-controller='
+
+- name: Turbo
+  category: JavaScript framework
+  scripts:
+    - '(?i)hotwired/turbo|/turbo(?:\.min)?\.js'
+  html:
+    - '(?i)<turbo-frame|<turbo-stream|\sdata-turbo='
+
+- name: htmx
+  category: JavaScript library
+  scripts:
+    - '(?i)htmx(?:\.org)?(?:@(?P<v>[\d.]+))?(?:\.min)?\.js'
+  html:
+    - '(?i)\shx-(?:get|post|target|swap)='
+
+- name: D3
+  category: JavaScript library
+  scripts:
+    - '(?i)d3js\.org|/d3(?:\.v\d)?(?:\.min)?\.js'
+
+- name: Chart.js
+  category: JavaScript library
+  scripts:
+    - '(?i)/chart(?:\.min)?\.js|chartjs'
+
+- name: Three.js
+  category: JavaScript library
+  scripts:
+    - '(?i)/three(?:\.min)?\.js|threejs'
+
+- name: GSAP
+  category: JavaScript library
+  scripts:
+    - '(?i)gsap|TweenMax|TweenLite'
+
+- name: Modernizr
+  category: JavaScript library
+  scripts:
+    - '(?i)modernizr'
+
+- name: Underscore.js
+  category: JavaScript library
+  scripts:
+    - '(?i)/underscore(?:\.min)?\.js'
+
+- name: Swiper
+  category: JavaScript library
+  scripts:
+    - '(?i)swiper(?:-bundle)?(?:\.min)?\.js|/swiper@(?P<v>[\d.]+)'
+
+- name: Slick
+  category: JavaScript library
+  scripts:
+    - '(?i)/slick(?:\.min)?\.js'
+
+- name: webpack
+  category: Miscellaneous
+  html:
+    - '(?i)webpackjsonp|__webpack_require__'
+
+# ----------------------------------------------------------- UI / CSS
+- name: Tailwind CSS
+  category: UI framework
+  scripts:
+    - '(?i)cdn\.tailwindcss\.com'
+  html:
+    - '(?i)cdn\.tailwindcss\.com|tailwind(?:\.min)?\.css'
+
+- name: Bulma
+  category: UI framework
+  html:
+    - '(?i)bulma(?:\.min)?\.css'
+
+- name: Foundation
+  category: UI framework
+  html:
+    - '(?i)foundation(?:\.min)?\.css'
+
+- name: Semantic UI
+  category: UI framework
+  html:
+    - '(?i)semantic(?:\.min)?\.(?:css|js)'
+
+# -------------------------------------------------- analytics / pixels
+- name: Adobe Analytics
+  category: Analytics
+  scripts:
+    - '(?i)appmeasurement|/b/ss/|omniture|s_code\.js'
+
+- name: Mixpanel
+  category: Analytics
+  scripts:
+    - '(?i)cdn\.mxpnl\.com|mixpanel'
+
+- name: Amplitude
+  category: Analytics
+  scripts:
+    - '(?i)cdn\.amplitude\.com|amplitude\.min\.js'
+
+- name: Heap
+  category: Analytics
+  scripts:
+    - '(?i)cdn\.heapanalytics\.com'
+
+- name: Fathom
+  category: Analytics
+  scripts:
+    - '(?i)cdn\.usefathom\.com'
+
+- name: Cloudflare Web Analytics
+  category: Analytics
+  scripts:
+    - '(?i)static\.cloudflareinsights\.com'
+
+- name: Microsoft Clarity
+  category: Analytics
+  scripts:
+    - '(?i)clarity\.ms'
+
+- name: Yandex Metrica
+  category: Analytics
+  scripts:
+    - '(?i)mc\.yandex\.ru'
+
+- name: LinkedIn Insight Tag
+  category: Analytics
+  scripts:
+    - '(?i)snap\.licdn\.com'
+
+- name: TikTok Pixel
+  category: Analytics
+  scripts:
+    - '(?i)analytics\.tiktok\.com'
+
+- name: Twitter Pixel
+  category: Analytics
+  scripts:
+    - '(?i)static\.ads-twitter\.com'
+
+- name: Pinterest Tag
+  category: Analytics
+  scripts:
+    - '(?i)s\.pinimg\.com'
+
+- name: Snowplow
+  category: Analytics
+  scripts:
+    - '(?i)/sp(?:\.min)?\.js".{0,40}snowplow|snowplowanalytics'
+
+# ------------------------------------------- monitoring / error tracking
+- name: New Relic
+  category: Monitoring
+  scripts:
+    - '(?i)js-agent\.newrelic\.com'
+  html:
+    - '(?i)NREUM'
+
+- name: Sentry
+  category: Monitoring
+  scripts:
+    - '(?i)browser\.sentry-cdn\.com|/@sentry/'
+
+- name: Datadog
+  category: Monitoring
+  scripts:
+    - '(?i)datadoghq-browser-agent'
+
+# -------------------------------------------------- A/B & personalization
+- name: Optimizely
+  category: A/B testing
+  scripts:
+    - '(?i)cdn\.optimizely\.com'
+
+- name: VWO
+  category: A/B testing
+  scripts:
+    - '(?i)dev\.visualwebsiteoptimizer\.com'
+
+# ------------------------------------------------- marketing automation
+- name: Marketo
+  category: Marketing
+  scripts:
+    - '(?i)munchkin\.js|mktoresp\.com'
+
+- name: Mailchimp
+  category: Marketing
+  scripts:
+    - '(?i)chimpstatic\.com|list-manage\.com'
+
+- name: Klaviyo
+  category: Marketing
+  scripts:
+    - '(?i)static\.klaviyo\.com'
+
+- name: HubSpot Forms
+  category: Marketing
+  scripts:
+    - '(?i)js\.hsforms\.net|js\.hs-scripts\.com'
+
+# --------------------------------------------------- chat / support
+- name: Drift
+  category: Live chat
+  scripts:
+    - '(?i)js\.driftt\.com|drift\.com'
+
+- name: Crisp
+  category: Live chat
+  scripts:
+    - '(?i)client\.crisp\.chat'
+
+- name: LiveChat
+  category: Live chat
+  scripts:
+    - '(?i)cdn\.livechatinc\.com'
+
+- name: Tawk.to
+  category: Live chat
+  scripts:
+    - '(?i)embed\.tawk\.to'
+
+- name: Freshchat
+  category: Live chat
+  scripts:
+    - '(?i)wchat\.freshchat\.com|freshworks'
+
+# ------------------------------------------------------- payments
+- name: PayPal
+  category: Payments
+  scripts:
+    - '(?i)paypalobjects\.com|/sdk/js\?[^"]*paypal|www\.paypal\.com/sdk'
+
+- name: Braintree
+  category: Payments
+  scripts:
+    - '(?i)js\.braintreegateway\.com'
+
+- name: Square
+  category: Payments
+  scripts:
+    - '(?i)web\.squarecdn\.com|squareup\.com'
+
+- name: Razorpay
+  category: Payments
+  scripts:
+    - '(?i)checkout\.razorpay\.com'
+
+- name: Adyen
+  category: Payments
+  scripts:
+    - '(?i)checkoutshopper-live\.adyen\.com'
+
+- name: Klarna
+  category: Payments
+  scripts:
+    - '(?i)x\.klarnacdn\.net'
+
+# ------------------------------------------------- more e-commerce
+- name: BigCommerce
+  category: E-commerce
+  html:
+    - '(?i)cdn\d*\.bigcommerce\.com'
+
+- name: Salesforce Commerce Cloud
+  category: E-commerce
+  cookies: ['(?i)^dwsid']
+  html:
+    - '(?i)/on/demandware\.store/'
+
+- name: Ecwid
+  category: E-commerce
+  scripts:
+    - '(?i)app\.ecwid\.com'
+
+# ----------------------------------------------- more hosting / CDN
+- name: Render
+  category: Hosting
+  headers:
+    x-render-origin-server: '(?i).'
+
+- name: Fly.io
+  category: Hosting
+  headers:
+    fly-request-id: '(?i).'
+
+- name: Bunny CDN
+  category: CDN
+  headers:
+    server: '(?i)BunnyCDN'
+
+- name: KeyCDN
+  category: CDN
+  headers:
+    server: '(?i)keycdn'
+
+- name: jsDelivr
+  category: CDN
+  scripts:
+    - '(?i)cdn\.jsdelivr\.net'
+
+- name: cdnjs
+  category: CDN
+  scripts:
+    - '(?i)cdnjs\.cloudflare\.com'
+
+- name: unpkg
+  category: CDN
+  scripts:
+    - '(?i)unpkg\.com'
+
+- name: Google Hosted Libraries
+  category: CDN
+  scripts:
+    - '(?i)ajax\.googleapis\.com'
+
+# -------------------------------------------- video embeds
+- name: Vimeo
+  category: Video
+  scripts:
+    - '(?i)player\.vimeo\.com'
+  html:
+    - '(?i)player\.vimeo\.com/video/'
+
+- name: Wistia
+  category: Video
+  scripts:
+    - '(?i)fast\.wistia\.(?:com|net)'
+
+- name: YouTube
+  category: Video
+  html:
+    - '(?i)youtube(?:-nocookie)?\.com/embed/|img\.youtube\.com'
+
+# ----------------------------------- WordPress ecosystem (imply WordPress)
+- name: Elementor
+  category: Page builder
+  html:
+    - '(?i)/wp-content/plugins/elementor/'
+  implies: [WordPress]
+
+- name: WP Rocket
+  category: Cache
+  html:
+    - '(?i)wp-rocket|Powered by WP Rocket'
+  implies: [WordPress]
+
+- name: Yoast SEO
+  category: SEO
+  html:
+    - '(?i)Yoast SEO plugin|<!-- This site is optimized with the Yoast'
+  implies: [WordPress]
+
+- name: Contact Form 7
+  category: Framework
+  html:
+    - '(?i)wpcf7|contact-form-7'
+  implies: [WordPress]
+
+# ----------------------------------------------- app servers / runtimes
+- name: Phusion Passenger
+  category: Web server
+  headers:
+    x-powered-by: '(?i)Phusion Passenger(?:\s(?P<v>[\d.]+))?'
+    server: '(?i)Phusion Passenger(?:\s(?P<v>[\d.]+))?'
+
+- name: HHVM
+  category: Language
+  headers:
+    x-powered-by: '(?i)HHVM(?:/(?P<v>[\d.]+))?'
+
+# -------------------------------------- exposed admin / infra / devops panels
+# High-signal: these are management surfaces that are frequently exposed by
+# mistake, and versioned ones feed cve_lookup.
+- name: Jenkins
+  category: CI/CD
+  headers:
+    x-jenkins: '(?P<v>\d+\.\d+(?:\.\d+)?)'
+  html:
+    - '(?i)<title>[^<]*\[Jenkins\]'
+  implies: [Java]
+
+- name: GitLab
+  category: Version control
+  meta:
+    application-name: '(?i)^GitLab'
+
+- name: Gitea
+  category: Version control
+  html:
+    - '(?i)content="Gitea[^"]*powered'
+  meta:
+    keywords: '(?i)\bgitea\b'
+
+- name: Jira
+  category: Project management
+  meta:
+    application-name: '(?i)^JIRA'
+  html:
+    - '(?i)ajs-version-number|jira\.webresources'
+  implies: [Java]
+
+- name: Confluence
+  category: Wiki
+  headers:
+    x-confluence-request-time: '.'
+  implies: [Java]
+
+- name: Grafana
+  category: Monitoring
+  cookies:
+    - '(?i)^grafana_session'
+  html:
+    - '(?i)grafanaBootData|<title>Grafana</title>'
+
+- name: Kibana
+  category: Monitoring
+  headers:
+    kbn-version: '(?P<v>\d+\.\d+\.\d+)'
+    kbn-name: '.'
+
+- name: Prometheus
+  category: Monitoring
+  html:
+    - '(?i)<title>Prometheus(?: Time Series Collection and Processing Server)?</title>'
+
+- name: Netdata
+  category: Monitoring
+  html:
+    - '(?i)netdataDashboard|data-netdata'
+
+- name: phpMyAdmin
+  category: Database manager
+  cookies:
+    - '(?i)^phpMyAdmin'
+  html:
+    - '(?i)pmahomme|<title>phpMyAdmin'
+  implies: [PHP]
+
+- name: Adminer
+  category: Database manager
+  html:
+    - '(?i)>Login\s*(?:-|&mdash;)\s*Adminer|Adminer</a> <span'
+
+- name: Portainer
+  category: Container management
+  html:
+    - '(?i)<title>Portainer</title>'
+
+- name: RabbitMQ Management
+  category: Message queue
+  html:
+    - '(?i)RabbitMQ Management'
+
+- name: MinIO
+  category: Object storage
+  headers:
+    server: '(?i)^MinIO'
+
+- name: Harbor
+  category: Container registry
+  html:
+    - '(?i)<title>Harbor</title>'
+
+- name: Argo CD
+  category: CI/CD
+  html:
+    - '(?i)<title>Argo\s?CD'
+
+- name: Kubernetes Dashboard
+  category: Container management
+  html:
+    - '(?i)<title>Kubernetes Dashboard</title>|ng-app="kubernetesDashboard"'
+
+- name: Traefik
+  category: Reverse proxy
+  html:
+    - '(?i)<title>Traefik</title>'
+
+- name: Consul
+  category: Service discovery
+  html:
+    - '(?i)Consul by HashiCorp'
+
+- name: Keycloak
+  category: Identity provider
+  html:
+    - '(?i)<div[^>]+id="kc-'
+
+# ------------------------------------------------ wikis / forums / more CMS
+- name: MediaWiki
+  category: Wiki
+  meta:
+    generator: '(?i)MediaWiki(?:\s(?P<v>[\d.]+))?'
+
+- name: DokuWiki
+  category: Wiki
+  meta:
+    generator: '(?i)DokuWiki'
+
+- name: Discourse
+  category: Forum
+  meta:
+    generator: '(?i)Discourse(?:\s(?P<v>[\d.]+))?'
+
+- name: phpBB
+  category: Forum
+  html:
+    - '(?i)Powered by <a[^>]*>phpBB|phpbb\.css'
+  implies: [PHP]
+
+- name: Strapi
+  category: CMS
+  headers:
+    x-powered-by: '(?i)Strapi'
+
+- name: Directus
+  category: CMS
+  html:
+    - '(?i)<title>Directus</title>'
+
+# ------------------------------------------------ frameworks / runtimes
+- name: Symfony
+  category: Framework
+  headers:
+    x-debug-token: '.'
+  implies: [PHP]
+
+- name: CodeIgniter
+  category: Framework
+  cookies:
+    - '(?i)^ci_session'
+  implies: [PHP]
+
+- name: CakePHP
+  category: Framework
+  cookies:
+    - '(?i)^CAKEPHP'
+  implies: [PHP]
+
+- name: Adobe ColdFusion
+  category: Framework
+  cookies:
+    - '(?i)^(CFID|CFTOKEN|CFToken)$'
+
+# ------------------------------------------------ hosting platforms
+- name: Vercel
+  category: Hosting
+  headers:
+    server: '(?i)^Vercel'
+    x-vercel-id: '.'
+
+- name: Netlify
+  category: Hosting
+  headers:
+    server: '(?i)^Netlify'
+    x-nf-request-id: '.'
+
+- name: Heroku
+  category: Hosting
+  headers:
+    via: '(?i)vegur'
+
+- name: GitHub Pages
+  category: Hosting
+  headers:
+    server: '(?i)^GitHub\.com'
+
+# ------------------------------------------------ security / WAF
+- name: Sucuri
+  category: WAF
+  headers:
+    x-sucuri-id: '.'
+    server: '(?i)Sucuri'
+
+- name: Wordfence
+  category: Security
+  cookies:
+    - '(?i)^wfwaf-|^wordfence_verifiedHuman'
+  implies: [WordPress]
+
+# ------------------------------------------------ error / session monitoring
+- name: Bugsnag
+  category: Error tracking
+  scripts:
+    - '(?i)bugsnag'
+
+- name: Rollbar
+  category: Error tracking
+  scripts:
+    - '(?i)rollbar'
+
+- name: LogRocket
+  category: Session replay
+  scripts:
+    - '(?i)logrocket'
+
+- name: Statuspage
+  category: Status page
+  scripts:
+    - '(?i)statuspage\.io'

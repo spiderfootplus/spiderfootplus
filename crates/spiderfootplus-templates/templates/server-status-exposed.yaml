@@ -1,0 +1,15 @@
+id: apache-server-status
+info:
+  name: Apache mod_status exposed
+  severity: medium
+  tags: [exposure, apache, misconfig]
+http:
+  - method: GET
+    path: ["/server-status"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Apache Server Status", "Server uptime"]

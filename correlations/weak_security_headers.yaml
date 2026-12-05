@@ -1,0 +1,24 @@
+id: weak_security_headers
+version: 1
+meta:
+  name: Multiple security headers missing
+  description: >
+    A web host is missing several recommended HTTP security response headers
+    (HSTS, CSP, X-Content-Type-Options, X-Frame-Options and similar), leaving
+    it more exposed to downgrade, clickjacking and content-type attacks.
+  risk: MEDIUM
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: SECURITY_HEADER_MISSING
+      - method: regex
+        field: data
+        value: not ^(No SPF|No DMARC|DMARC policy|SPF allows)
+aggregation:
+  field: entity.data
+analysis:
+  - method: threshold
+    field: type
+    minimum: 3
+headline: "Multiple security headers missing: {entity.data}"

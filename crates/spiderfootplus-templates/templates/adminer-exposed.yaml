@@ -1,0 +1,17 @@
+id: adminer-login-exposed
+info:
+  name: Database admin login page exposed
+  severity: medium
+  tags: [exposure, database]
+http:
+  - method: GET
+    path: ["/adminer.php", "/adminer/", "/phpmyadmin/", "/dbadmin/", "/myadmin/"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Adminer", "phpMyAdmin"]
+        case_insensitive: true

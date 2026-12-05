@@ -1,0 +1,20 @@
+id: docker-engine-api-exposed
+info:
+  name: Docker Engine API exposed
+  severity: high
+  description: >
+    A Docker Engine remote API answers /version unauthenticated. The Docker daemon API
+    grants full control of containers and the host; an exposed daemon is a direct,
+    reliable path to remote code execution as root.
+  tags: [exposure, docker, rce, misconfig, unauth]
+http:
+  - method: GET
+    path: ["/version"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ['"ApiVersion"', '"MinAPIVersion"', '"KernelVersion"']
+        condition: and

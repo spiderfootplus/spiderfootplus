@@ -1,0 +1,1124 @@
+[
+ {
+  "name": "ROOT",
+  "description": "Internal SpiderFoot Root event",
+  "raw": true,
+  "kind": "INTERNAL"
+ },
+ {
+  "name": "ACCOUNT_EXTERNAL_OWNED",
+  "description": "Account on External Site",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "ACCOUNT_EXTERNAL_OWNED_COMPROMISED",
+  "description": "Hacked Account on External Site",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "ACCOUNT_EXTERNAL_USER_SHARED_COMPROMISED",
+  "description": "Hacked User Account on External Site",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "AFFILIATE_EMAILADDR",
+  "description": "Affiliate - Email Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_INTERNET_NAME",
+  "description": "Affiliate - Internet Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_INTERNET_NAME_HIJACKABLE",
+  "description": "Affiliate - Internet Name Hijackable",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_INTERNET_NAME_UNRESOLVED",
+  "description": "Affiliate - Internet Name - Unresolved",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_IPADDR",
+  "description": "Affiliate - IP Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_IPV6_ADDRESS",
+  "description": "Affiliate - IPv6 Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_WEB_CONTENT",
+  "description": "Affiliate - Web Content",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "AFFILIATE_DOMAIN_NAME",
+  "description": "Affiliate - Domain Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_DOMAIN_UNREGISTERED",
+  "description": "Affiliate - Domain Name Unregistered",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_COMPANY_NAME",
+  "description": "Affiliate - Company Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "AFFILIATE_DOMAIN_WHOIS",
+  "description": "Affiliate - Domain Whois",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "AFFILIATE_DESCRIPTION_CATEGORY",
+  "description": "Affiliate Description - Category",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "AFFILIATE_DESCRIPTION_ABSTRACT",
+  "description": "Affiliate Description - Abstract",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "APPSTORE_ENTRY",
+  "description": "App Store Entry",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "CLOUD_STORAGE_BUCKET",
+  "description": "Cloud Storage Bucket",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "CLOUD_STORAGE_BUCKET_OPEN",
+  "description": "Cloud Storage Bucket Open",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "EXPOSED_FILE",
+  "description": "Exposed Sensitive File",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "COMPANY_NAME",
+  "description": "Company Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "CREDIT_CARD_NUMBER",
+  "description": "Credit Card Number",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "BASE64_DATA",
+  "description": "Base64-encoded Data",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "BITCOIN_ADDRESS",
+  "description": "Bitcoin Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "BITCOIN_BALANCE",
+  "description": "Bitcoin Balance",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "BGP_AS_OWNER",
+  "description": "BGP AS Ownership",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "BGP_AS_MEMBER",
+  "description": "BGP AS Membership",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "BLACKLISTED_COHOST",
+  "description": "Blacklisted Co-Hosted Site",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "BLACKLISTED_INTERNET_NAME",
+  "description": "Blacklisted Internet Name",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "BLACKLISTED_AFFILIATE_INTERNET_NAME",
+  "description": "Blacklisted Affiliate Internet Name",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "BLACKLISTED_IPADDR",
+  "description": "Blacklisted IP Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "BLACKLISTED_AFFILIATE_IPADDR",
+  "description": "Blacklisted Affiliate IP Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "BLACKLISTED_SUBNET",
+  "description": "Blacklisted IP on Same Subnet",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "BLACKLISTED_NETBLOCK",
+  "description": "Blacklisted IP on Owned Netblock",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "COUNTRY_NAME",
+  "description": "Country Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "CO_HOSTED_SITE",
+  "description": "Co-Hosted Site",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "CO_HOSTED_SITE_DOMAIN",
+  "description": "Co-Hosted Site - Domain Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "CO_HOSTED_SITE_DOMAIN_WHOIS",
+  "description": "Co-Hosted Site - Domain Whois",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "DARKNET_MENTION_URL",
+  "description": "Darknet Mention URL",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DARKNET_MENTION_CONTENT",
+  "description": "Darknet Mention Web Content",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "DATE_HUMAN_DOB",
+  "description": "Date of Birth",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "DEFACED_INTERNET_NAME",
+  "description": "Defaced",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DEFACED_IPADDR",
+  "description": "Defaced IP Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DEFACED_AFFILIATE_INTERNET_NAME",
+  "description": "Defaced Affiliate",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DEFACED_COHOST",
+  "description": "Defaced Co-Hosted Site",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DEFACED_AFFILIATE_IPADDR",
+  "description": "Defaced Affiliate IP Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DESCRIPTION_CATEGORY",
+  "description": "Description - Category",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DESCRIPTION_ABSTRACT",
+  "description": "Description - Abstract",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DEVICE_TYPE",
+  "description": "Device Type",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DNS_TEXT",
+  "description": "DNS TXT Record",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "DNS_SRV",
+  "description": "DNS SRV Record",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "DNS_SPF",
+  "description": "DNS SPF Record",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "DOMAIN_NAME",
+  "description": "Domain Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "DOMAIN_INFECTED_MACHINES",
+  "description": "Domain Appears in Infostealer Logs",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "DOMAIN_NAME_PARENT",
+  "description": "Domain Name (Parent)",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "DOMAIN_REGISTRAR",
+  "description": "Domain Registrar",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "DOMAIN_WHOIS",
+  "description": "Domain Whois",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "EMAILADDR",
+  "description": "Email Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "EMAILADDR_COMPROMISED",
+  "description": "Hacked Email Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "EMAILADDR_DELIVERABLE",
+  "description": "Deliverable Email Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "EMAILADDR_DISPOSABLE",
+  "description": "Disposable Email Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "EMAILADDR_GENERIC",
+  "description": "Email Address - Generic",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "EMAILADDR_UNDELIVERABLE",
+  "description": "Undeliverable Email Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "ERROR_MESSAGE",
+  "description": "Error Message",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "ETHEREUM_ADDRESS",
+  "description": "Ethereum Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "ETHEREUM_BALANCE",
+  "description": "Ethereum Balance",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "FAVICON_HASH",
+  "description": "Favicon Hash (Shodan/FOFA pivot)",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "GEOINFO",
+  "description": "Physical Location",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "HASH",
+  "description": "Hash",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "HASH_COMPROMISED",
+  "description": "Compromised Password Hash",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "HTTP_CODE",
+  "description": "HTTP Status Code",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "HUMAN_NAME",
+  "description": "Human Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "IBAN_NUMBER",
+  "description": "IBAN Number",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "INTERESTING_FILE",
+  "description": "Interesting File",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "INTERESTING_FILE_HISTORIC",
+  "description": "Historic Interesting File",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "JUNK_FILE",
+  "description": "Junk File",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "INTERNAL_IP_ADDRESS",
+  "description": "IP Address - Internal Network",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "INTERNET_NAME",
+  "description": "Internet Name",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "INTERNET_NAME_UNRESOLVED",
+  "description": "Internet Name - Unresolved",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "IP_ADDRESS",
+  "description": "IP Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "IPV6_ADDRESS",
+  "description": "IPv6 Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "IP_NOISE_CONTEXT",
+  "description": "Internet Background-Noise Context for an IP",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "LEI",
+  "description": "Legal Entity Identifier",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "JOB_TITLE",
+  "description": "Job Title",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "LINKED_URL_INTERNAL",
+  "description": "Linked URL - Internal",
+  "raw": false,
+  "kind": "SUBENTITY"
+ },
+ {
+  "name": "LINKED_URL_EXTERNAL",
+  "description": "Linked URL - External",
+  "raw": false,
+  "kind": "SUBENTITY"
+ },
+ {
+  "name": "MALICIOUS_ASN",
+  "description": "Malicious AS",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_BITCOIN_ADDRESS",
+  "description": "Malicious Bitcoin Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_IPADDR",
+  "description": "Malicious IP Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_COHOST",
+  "description": "Malicious Co-Hosted Site",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_EMAILADDR",
+  "description": "Malicious E-mail Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_INTERNET_NAME",
+  "description": "Malicious Internet Name",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_AFFILIATE_INTERNET_NAME",
+  "description": "Malicious Affiliate",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_AFFILIATE_IPADDR",
+  "description": "Malicious Affiliate IP Address",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_NETBLOCK",
+  "description": "Malicious IP on Owned Netblock",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_PHONE_NUMBER",
+  "description": "Malicious Phone Number",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "MALICIOUS_SUBNET",
+  "description": "Malicious IP on Same Subnet",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "NETBLOCK_OWNER",
+  "description": "Netblock Ownership",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "NETBLOCKV6_OWNER",
+  "description": "Netblock IPv6 Ownership",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "NETBLOCK_MEMBER",
+  "description": "Netblock Membership",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "NETBLOCKV6_MEMBER",
+  "description": "Netblock IPv6 Membership",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "NETBLOCK_WHOIS",
+  "description": "Netblock Whois",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "OPERATING_SYSTEM",
+  "description": "Operating System",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "LEAKSITE_URL",
+  "description": "Leak Site URL",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "LEAKSITE_CONTENT",
+  "description": "Leak Site Content",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "PASSWORD_COMPROMISED",
+  "description": "Compromised Password",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "PHONE_NUMBER",
+  "description": "Phone Number",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "PHONE_NUMBER_COMPROMISED",
+  "description": "Phone Number Compromised",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "PHONE_NUMBER_TYPE",
+  "description": "Phone Number Type",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "PHYSICAL_ADDRESS",
+  "description": "Physical Address",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "PHYSICAL_COORDINATES",
+  "description": "Physical Coordinates",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "PGP_KEY",
+  "description": "PGP Public Key",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "PROXY_HOST",
+  "description": "Proxy Host",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "PROVIDER_JAVASCRIPT",
+  "description": "Externally Hosted Javascript",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "PROVIDER_HOSTING",
+  "description": "Hosting Provider",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "PROVIDER_TELCO",
+  "description": "Telecommunications Provider",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "PUBLIC_CODE_REPO",
+  "description": "Public Code Repository",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "RAW_RIR_DATA",
+  "description": "Raw Data from RIRs/APIs",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "RAW_DNS_RECORDS",
+  "description": "Raw DNS Records",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "RAW_FILE_META_DATA",
+  "description": "Raw File Meta Data",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "SEARCH_ENGINE_WEB_CONTENT",
+  "description": "Search Engine Web Content",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "SOCIAL_MEDIA",
+  "description": "Social Media Presence",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "SIMILAR_ACCOUNT_EXTERNAL",
+  "description": "Similar Account on External Site",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "SIMILARDOMAIN",
+  "description": "Similar Domain",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "SIMILARDOMAIN_WHOIS",
+  "description": "Similar Domain - Whois",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "SOFTWARE_END_OF_LIFE",
+  "description": "Software - End of Life",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "SOFTWARE_USED",
+  "description": "Software Used",
+  "raw": false,
+  "kind": "SUBENTITY"
+ },
+ {
+  "name": "SSL_CERTIFICATE_RAW",
+  "description": "SSL Certificate - Raw Data",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "SSL_CERTIFICATE_ISSUED",
+  "description": "SSL Certificate - Issued to",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "SSL_CERTIFICATE_ISSUER",
+  "description": "SSL Certificate - Issued by",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "SSL_CERTIFICATE_MISMATCH",
+  "description": "SSL Certificate Host Mismatch",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "SSL_CERTIFICATE_EXPIRED",
+  "description": "SSL Certificate Expired",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "SSL_CERTIFICATE_EXPIRING",
+  "description": "SSL Certificate Expiring",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "TARGET_WEB_CONTENT",
+  "description": "Web Content",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "TARGET_WEB_CONTENT_TYPE",
+  "description": "Web Content Type",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "TARGET_WEB_COOKIE",
+  "description": "Cookies",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "TCP_PORT_OPEN",
+  "description": "Open TCP Port",
+  "raw": false,
+  "kind": "SUBENTITY"
+ },
+ {
+  "name": "TCP_PORT_OPEN_BANNER",
+  "description": "Open TCP Port Banner",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "TOR_EXIT_NODE",
+  "description": "TOR Exit Node",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "UDP_PORT_OPEN",
+  "description": "Open UDP Port",
+  "raw": false,
+  "kind": "SUBENTITY"
+ },
+ {
+  "name": "UDP_PORT_OPEN_INFO",
+  "description": "Open UDP Port Information",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "URL_ADBLOCKED_EXTERNAL",
+  "description": "URL (AdBlocked External)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_ADBLOCKED_INTERNAL",
+  "description": "URL (AdBlocked Internal)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_FORM",
+  "description": "URL (Form)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_FLASH",
+  "description": "URL (Uses Flash)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_JAVASCRIPT",
+  "description": "URL (Uses Javascript)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_WEB_FRAMEWORK",
+  "description": "URL (Uses a Web Framework)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_JAVA_APPLET",
+  "description": "URL (Uses Java Applet)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_STATIC",
+  "description": "URL (Purely Static)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_PASSWORD",
+  "description": "URL (Accepts Passwords)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_UPLOAD",
+  "description": "URL (Accepts Uploads)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_FORM_HISTORIC",
+  "description": "Historic URL (Form)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_FLASH_HISTORIC",
+  "description": "Historic URL (Uses Flash)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_JAVASCRIPT_HISTORIC",
+  "description": "Historic URL (Uses Javascript)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_WEB_FRAMEWORK_HISTORIC",
+  "description": "Historic URL (Uses a Web Framework)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_JAVA_APPLET_HISTORIC",
+  "description": "Historic URL (Uses Java Applet)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_STATIC_HISTORIC",
+  "description": "Historic URL (Purely Static)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_PASSWORD_HISTORIC",
+  "description": "Historic URL (Accepts Passwords)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_UPLOAD_HISTORIC",
+  "description": "Historic URL (Accepts Uploads)",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "USERNAME",
+  "description": "Username",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "VPN_HOST",
+  "description": "VPN Host",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "VULNERABILITY_DISCLOSURE",
+  "description": "Vulnerability - Third Party Disclosure",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "VULNERABILITY_CVE_CRITICAL",
+  "description": "Vulnerability - Critical",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "VULNERABILITY_CVE_HIGH",
+  "description": "Vulnerability - High",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "VULNERABILITY_CVE_MEDIUM",
+  "description": "Vulnerability - Medium",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "VULNERABILITY_CVE_LOW",
+  "description": "Vulnerability - Low",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "VULNERABILITY_GENERAL",
+  "description": "Vulnerability - General",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "WEB_ANALYTICS_ID",
+  "description": "Web Analytics",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "WAF_DETECTED",
+  "description": "Web Application Firewall / CDN Edge Detected",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "WEBSERVER_BANNER",
+  "description": "Web Server",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "WEBSERVER_HTTPHEADERS",
+  "description": "HTTP Headers",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "WEBSERVER_STRANGEHEADER",
+  "description": "Non-Standard HTTP Header",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "WEBSERVER_TECHNOLOGY",
+  "description": "Web Technology",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "WIFI_ACCESS_POINT",
+  "description": "WiFi Access Point Nearby",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "WIKIPEDIA_PAGE_EDIT",
+  "description": "Wikipedia Page Edit",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "URL_PARAMETER",
+  "description": "URL with a query parameter (values normalised)",
+  "raw": false,
+  "kind": "SUBENTITY"
+ },
+ {
+  "name": "PROVIDER_MAIL",
+  "description": "Mail provider (MX host)",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "PROVIDER_DNS",
+  "description": "DNS provider (NS host)",
+  "raw": false,
+  "kind": "ENTITY"
+ },
+ {
+  "name": "DNS_DMARC",
+  "description": "DMARC policy record",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "DNS_CAA",
+  "description": "CAA record",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "DNS_MX",
+  "description": "MX record",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "DNS_NS",
+  "description": "NS record",
+  "raw": false,
+  "kind": "DATA"
+ },
+ {
+  "name": "SECURITY_HEADER_MISSING",
+  "description": "Recommended HTTP security header absent or weak",
+  "raw": false,
+  "kind": "DESCRIPTOR"
+ },
+ {
+  "name": "SECURITY_POLICY",
+  "description": "Published security policy (security.txt)",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "WEB_ROBOTS",
+  "description": "robots.txt content",
+  "raw": true,
+  "kind": "DATA"
+ },
+ {
+  "name": "WEB_SITEMAP",
+  "description": "Sitemap URL",
+  "raw": false,
+  "kind": "SUBENTITY"
+ }
+]

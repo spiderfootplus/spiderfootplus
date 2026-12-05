@@ -1,0 +1,52 @@
+# Health probes: one known-good input per module that depends on an outside
+# data source. `spiderfootplus health` runs each probe and reports whether the
+# source still answers, so a broken or changed upstream API shows up in the
+# nightly check instead of as a silently empty scan.
+#
+# Inputs are chosen so a probe never touches a system we don't own:
+#   - lookups *about* a public, well-known name (example.com, 1.1.1.1) only
+#     query the third-party data source, never the name itself;
+#   - modules that contact the target directly use spiderfootplus.com, which
+#     this project owns.
+#
+# Fields:
+#   module      native module name
+#   event_type  event fed to the module
+#   data        event data
+#   target      scan target (defaults to data)
+#   expect      true when a healthy source must emit at least one event
+#               (default true); false for sources that legitimately return
+#               nothing for a clean input, such as reputation feeds
+
+- { module: archive_urls,  event_type: DOMAIN_NAME, data: example.com }
+- { module: asn_map,       event_type: IP_ADDRESS,  data: 1.1.1.1 }
+- { module: cert_intel,    event_type: DOMAIN_NAME, data: example.com }
+- { module: certspotter,   event_type: DOMAIN_NAME, data: example.com }
+- { module: cloud_ranges,  event_type: IP_ADDRESS,  data: 52.94.236.248 }
+- { module: crtsh,         event_type: DOMAIN_NAME, data: example.com }
+- { module: cve_lookup,    event_type: SOFTWARE_USED, data: "nginx 1.18.0", target: spiderfootplus.com }
+- { module: geoip,         event_type: IP_ADDRESS,  data: 1.1.1.1 }
+- { module: infostealer,   event_type: DOMAIN_NAME, data: example.com, expect: false }
+- { module: internetdb,    event_type: IP_ADDRESS,  data: 1.1.1.1 }
+- { module: ip_noise,      event_type: IP_ADDRESS,  data: 1.1.1.1, expect: false }
+- { module: ip_owner,      event_type: IP_ADDRESS,  data: 1.1.1.1 }
+- { module: passive_dns,   event_type: DOMAIN_NAME, data: example.com }
+- { module: related_domains, event_type: IP_ADDRESS, data: 1.1.1.1, expect: false }
+- { module: reputation,    event_type: DOMAIN_NAME, data: example.com, expect: false }
+- { module: whois,         event_type: DOMAIN_NAME, data: example.com }
+- { module: account_hunt,  event_type: USERNAME,    data: octocat }
+- { module: gravatar,      event_type: EMAILADDR,   data: test@example.com, target: example.com, expect: false }
+- { module: code_host_recon, event_type: USERNAME,  data: octocat }
+
+# Keyed sources: skipped unless you have configured your own key.
+- { module: breach,        event_type: EMAILADDR,   data: test@example.com, expect: false }
+- { module: cms_detect,    event_type: DOMAIN_NAME, data: spiderfootplus.com, expect: false }
+- { module: scandb_pivot,  event_type: FAVICON_HASH, data: "-1840324437", target: spiderfootplus.com, expect: false }
+
+# Core network paths, against our own domain.
+- { module: dns_resolve,   event_type: INTERNET_NAME, data: spiderfootplus.com }
+- { module: dns_records,   event_type: DOMAIN_NAME,   data: spiderfootplus.com }
+- { module: http_probe,    event_type: INTERNET_NAME, data: spiderfootplus.com }
+- { module: tls_cert,      event_type: INTERNET_NAME, data: spiderfootplus.com }
+- { module: mail_security, event_type: DOMAIN_NAME,   data: spiderfootplus.com, expect: false }
+- { module: tech_detect,   event_type: LINKED_URL_INTERNAL, data: "https://spiderfootplus.com/" }

@@ -1,0 +1,16 @@
+id: htaccess-exposed
+info:
+  name: Apache .htaccess exposed
+  severity: low
+  tags: [exposure, apache, config]
+http:
+  - method: GET
+    path: ["/.htaccess", "/.htpasswd"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ["RewriteEngine|AuthType|require valid-user|^[a-zA-Z0-9_-]+:\\$"]

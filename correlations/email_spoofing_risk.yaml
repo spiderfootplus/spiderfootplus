@@ -1,0 +1,24 @@
+id: email_spoofing_risk
+version: 1
+meta:
+  name: Email spoofing possible (weak SPF/DMARC)
+  description: >
+    The domain is missing an SPF or DMARC record, or publishes a permissive
+    policy (DMARC p=none, SPF +all). Mail can be spoofed from it until this
+    is tightened.
+  risk: HIGH
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: SECURITY_HEADER_MISSING
+      - method: regex
+        field: data
+        value:
+          - No SPF record
+          - No DMARC record
+          - DMARC policy is p=none
+          - SPF allows any sender
+aggregation:
+  field: entity.data
+headline: "Email spoofing possible (weak SPF/DMARC): {entity.data}"

@@ -1,0 +1,24 @@
+id: web_server_version_disclosed
+version: 1
+meta:
+  name: Web server version disclosed
+  description: >
+    The web server advertises its exact software version in its Server
+    response header. That tells anyone precisely which build to look up known
+    issues for; configure the server to omit or shorten the version string.
+  risk: INFO
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: WEBSERVER_BANNER
+      - method: regex
+        field: data
+        value: .*\d+\.\d+
+aggregation:
+  field: entity.data
+analysis:
+  - method: threshold
+    field: type
+    minimum: 1
+headline: "Web server version disclosed: {entity.data}"

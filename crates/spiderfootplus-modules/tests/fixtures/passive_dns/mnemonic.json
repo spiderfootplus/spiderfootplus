@@ -1,0 +1,119 @@
+{
+ "responseCode": 200,
+ "limit": 25,
+ "offset": 0,
+ "count": 6,
+ "metaData": {},
+ "messages": [],
+ "data": [
+  {
+   "createdTimestamp": 1775815951594,
+   "lastUpdatedTimestamp": 1796306527710,
+   "times": 1233,
+   "tlp": "white",
+   "query": "example.com",
+   "answer": "2606:4700:10::ac42:93f3",
+   "minTtl": 300,
+   "maxTtl": 300,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  },
+  {
+   "createdTimestamp": 1775815952894,
+   "lastUpdatedTimestamp": 1796306527995,
+   "times": 1233,
+   "tlp": "white",
+   "query": "example.com",
+   "answer": "2606:4700:10::6814:179a",
+   "minTtl": 300,
+   "maxTtl": 300,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  },
+  {
+   "createdTimestamp": 1775811502008,
+   "lastUpdatedTimestamp": 1796286864031,
+   "times": 21633,
+   "tlp": "white",
+   "query": "example.com",
+   "answer": "172.66.147.243",
+   "minTtl": 1,
+   "maxTtl": 300,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  },
+  {
+   "createdTimestamp": 1775811501901,
+   "lastUpdatedTimestamp": 1796286864164,
+   "times": 21633,
+   "tlp": "white",
+   "query": "example.com",
+   "answer": "104.20.23.154",
+   "minTtl": 1,
+   "maxTtl": 300,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  },
+  {
+   "createdTimestamp": 1784048421402,
+   "lastUpdatedTimestamp": 1784092108111,
+   "times": 2,
+   "tlp": "white",
+   "query": "130.251.184.91.in-addr.arpa",
+   "answer": "example.com",
+   "minTtl": 3600,
+   "maxTtl": 3600,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  },
+  {
+   "createdTimestamp": 1781829750101,
+   "lastUpdatedTimestamp": 1781873045906,
+   "times": 2,
+   "tlp": "white",
+   "query": "138.210.92.185.in-addr.arpa",
+   "answer": "example.com",
+   "minTtl": 3600,
+   "maxTtl": 3600,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  }
+ ],
+ "size": 25
+}

@@ -1,0 +1,17 @@
+id: gitlab-ci-exposed
+info:
+  name: Exposed .gitlab-ci.yml
+  severity: low
+  description: A GitLab CI configuration is served, revealing build steps, image names and sometimes tokens.
+  tags: [exposure, ci]
+http:
+  - method: GET
+    path: ["/.gitlab-ci.yml"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["stages:", "script:", "image:"]
+        condition: or

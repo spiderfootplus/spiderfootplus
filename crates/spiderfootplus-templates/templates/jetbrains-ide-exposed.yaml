@@ -1,0 +1,18 @@
+id: jetbrains-ide-exposed
+info:
+  name: Exposed JetBrains IDE folder
+  severity: low
+  description: A .idea project folder is readable, revealing project structure and sometimes credentials.
+  tags: [exposure, ide]
+http:
+  - method: GET
+    path: ["/.idea/workspace.xml", "/.idea/modules.xml"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["<project", "<module"]
+        condition: or

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spiderfootplus-client"
+version = "0.1.0"
+description = "Python client for the Spiderfootplus REST API (spiderfootplus serve)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+dependencies = []
+keywords = ["osint", "attack-surface", "spiderfootplus", "security", "recon"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://spiderfootplus.com"
+Documentation = "https://spiderfootplus.com/docs/guides/sdks"
+Source = "https://github.com/spiderfootplus/spiderfootplus/tree/main/sdks/python"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+spiderfootplus_client = ["py.typed"]

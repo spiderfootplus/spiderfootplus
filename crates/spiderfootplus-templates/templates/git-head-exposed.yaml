@@ -1,0 +1,15 @@
+id: git-head-exposed
+info:
+  name: Exposed .git/HEAD
+  severity: medium
+  tags: [exposure, git]
+http:
+  - method: GET
+    path: ["/.git/HEAD"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ["ref: refs/heads/"]

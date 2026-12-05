@@ -1,0 +1,17 @@
+id: hg-exposed
+info:
+  name: Exposed Mercurial repository
+  severity: medium
+  description: A .hg Mercurial repository is readable, which can expose source code and history.
+  tags: [exposure, scm]
+http:
+  - method: GET
+    path: ["/.hg/requires"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["revlogv1", "store", "dotencode"]
+        condition: or

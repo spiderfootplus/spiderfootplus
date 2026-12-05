@@ -1,0 +1,17 @@
+id: couchdb-exposed
+info:
+  name: CouchDB instance exposed
+  severity: high
+  description: An unauthenticated CouchDB HTTP API is reachable, exposing databases and documents.
+  tags: [exposure, database, couchdb, unauth]
+http:
+  - method: GET
+    path: ["/"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["\"couchdb\":\"Welcome\"", "\"couchdb\": \"Welcome\""]
+        condition: or

@@ -1,0 +1,19 @@
+id: drupal-changelog-exposed
+info:
+  name: Drupal CHANGELOG exposed (version disclosure)
+  severity: low
+  description: >
+    Drupal's CHANGELOG.txt is reachable and names the exact core version, letting an
+    attacker match it against known advisories. Remove or block it on public hosts.
+  tags: [exposure, drupal, version]
+http:
+  - method: GET
+    path: ["/CHANGELOG.txt", "/core/CHANGELOG.txt"]
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Drupal", "CHANGELOG"]
+        condition: and

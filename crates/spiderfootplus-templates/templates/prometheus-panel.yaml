@@ -1,0 +1,18 @@
+id: prometheus-panel
+info:
+  name: Prometheus panel exposed
+  severity: low
+  description: A Prometheus server UI is reachable from the internet.
+  tags: [exposure, panel, monitoring]
+http:
+  - method: GET
+    path: ["/graph", "/"]
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        words: ["Prometheus Time Series", "Prometheus"]
+        condition: or
