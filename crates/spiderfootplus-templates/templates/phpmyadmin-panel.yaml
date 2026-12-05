@@ -6,12 +6,15 @@ info:
   tags: [exposure, panel, database]
 http:
   - method: GET
+    redirects: true
     path: ["/phpmyadmin/", "/pma/", "/phpMyAdmin/"]
     stop-at-first-match: true
     matchers-condition: and
     matchers:
       - type: status
         status: [200]
+      # Markup of the login page, not just the name, which an error page
+      # that repeats the requested path would also contain.
       - type: word
         part: body
-        words: ["phpMyAdmin"]
+        words: ["pma_username", "<title>phpMyAdmin", "phpmyadmin.css", "pmahomme"]

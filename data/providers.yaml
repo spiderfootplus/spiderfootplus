@@ -21,11 +21,11 @@ updated: 2026-10-17
 
 providers:
   # ---- Host, port & network intelligence ---------------------------------
-  - { id: shodan,        name: Shodan,           url: https://www.shodan.io/,        category: Host & port intelligence, status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "One-time paid membership unlocks the API; free lookups are minimal." }
+  - { id: shodan,        name: Shodan,           url: https://www.shodan.io/,        category: Host & port intelligence, status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "One-time paid membership unlocks the API; free lookups are minimal. Native module `shodan`." }
   - { id: censys,        name: Censys,           url: https://search.censys.io/,     category: Host & port intelligence, status: degraded, access: freemium, free_trial: "limited", checked: knowledge, note: "Migrated to the Censys Platform API in 2024; legacy Search API deprecated. Free tier is small and rate-limited — module needs porting to the new API." }
   - { id: onyphe,        name: Onyphe,           url: https://www.onyphe.io/,        category: Host & port intelligence, status: alive,    access: freemium, free_trial: "limited", checked: knowledge, note: "Free tier exists but was tightened; heavy use is paid." }
-  - { id: fullhunt,      name: FullHunt,         url: https://fullhunt.io/,          category: Attack-surface,           status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier with monthly quota." }
-  - { id: leakix,        name: LeakIX,           url: https://leakix.net/,           category: Attack-surface,           status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free API key; paid for full fields." }
+  - { id: fullhunt,      name: FullHunt,         url: https://fullhunt.io/,          category: Attack-surface,           status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier with monthly quota. Native module `fullhunt`." }
+  - { id: leakix,        name: LeakIX,           url: https://leakix.net/,           category: Attack-surface,           status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free API key; paid for full fields. Native module `leakix`." }
   - { id: networksdb,    name: NetworksDB,       url: https://networksdb.io/,        category: Network / ASN,            status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier with daily cap." }
   - { id: hostio,        name: Host.io,          url: https://host.io/,              category: Domain intelligence,      status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier (1k/mo) then paid." }
   - { id: spur,          name: Spur,             url: https://spur.us/,              category: IP / proxy intelligence,  status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "Enterprise anonymity/VPN detection; no self-serve free tier." }
@@ -37,7 +37,7 @@ providers:
   - { id: ipstack,       name: ipstack,          url: https://ipstack.com/,          category: IP geolocation,           status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "APILayer; free tier 100/mo, HTTPS paid." }
   - { id: ipapicom,      name: ipapi.com,        url: https://ipapi.com/,            category: IP geolocation,           status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "APILayer; small free tier." }
   - { id: ipapi,         name: ipapi (ip-api),   url: https://ipapi.com/,            category: IP geolocation,           status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free for non-commercial; commercial is paid." }
-  - { id: abuseipdb,     name: AbuseIPDB,        url: https://www.abuseipdb.com/,    category: IP reputation,            status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier 1k checks/day with an account." }
+  - { id: abuseipdb,     name: AbuseIPDB,        url: https://www.abuseipdb.com/,    category: IP reputation,            status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier 1k checks/day with an account. Native module `abuseipdb`." }
   - { id: fraudguard,    name: FraudGuard,       url: https://fraudguard.io/,        category: IP reputation,            status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier 1k/mo." }
   - { id: ipqualityscore, name: IPQualityScore,  url: https://www.ipqualityscore.com/, category: IP / fraud,             status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier 5k/mo." }
   - { id: greynoise,     name: GreyNoise,        url: https://greynoise.io/,         category: IP reputation,            status: alive,    access: freemium, free_trial: "limited", checked: knowledge, note: "Enterprise API is paid; Community API is free (see greynoise_community)." }
@@ -45,8 +45,8 @@ providers:
   - { id: pulsedive,     name: Pulsedive,        url: https://pulsedive.com/,        category: Threat intelligence,      status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier then paid." }
 
   # ---- Threat intelligence & malware -------------------------------------
-  - { id: virustotal,    name: VirusTotal,       url: https://www.virustotal.com/,   category: Threat intelligence,      status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free public API v3 (4 req/min). Legacy v2 module must move to v3." }
-  - { id: alienvault,    name: AlienVault OTX,    url: https://otx.alienvault.com/,   category: Threat intelligence,     status: alive,    access: free,     free_trial: "yes",     checked: knowledge, note: "Free with an account." }
+  - { id: virustotal,    name: VirusTotal,       url: https://www.virustotal.com/,   category: Threat intelligence,      status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free public API v3 (4 requests a minute, 500 a day). Native module `virustotal`; the legacy module uses v3 too." }
+  - { id: alienvault,    name: AlienVault OTX,    url: https://otx.alienvault.com/,   category: Threat intelligence,     status: alive,    access: free,     free_trial: "yes",     checked: knowledge, note: "Free with an account. Native module `alienvault`." }
   - { id: abusech,       name: abuse.ch,         url: https://abuse.ch/,             category: Threat intelligence,      status: alive,    access: free,     free_trial: "yes",     checked: knowledge, note: "Free, but now requires an Auth-Key (free account) since 2024." }
   - { id: xforce,        name: IBM X-Force Exchange, url: https://exchange.xforce.ibmcloud.com/, category: Threat intelligence, status: alive, access: freemium, free_trial: "yes", checked: knowledge, note: "Free tier with an account." }
   - { id: hybrid_analysis, name: Hybrid Analysis, url: https://www.hybrid-analysis.com/, category: Malware sandbox,       status: alive,    access: free,     free_trial: "yes",     checked: knowledge, note: "Free with a vetted account." }
@@ -65,7 +65,7 @@ providers:
   - { id: emailrep,      name: EmailRep,         url: https://emailrep.io/,          category: Email reputation,         status: alive,    access: free,     free_trial: "yes",     checked: verified,  note: "Free API key (operated by Sublime Security); contact for higher limits." }
 
   # ---- Email, people & company -------------------------------------------
-  - { id: hunter,        name: Hunter,           url: https://hunter.io/,            category: Email discovery,          status: alive,    access: freemium, free_trial: "yes",     checked: verified,  note: "Free plan 50 credits/mo; paid above." }
+  - { id: hunter,        name: Hunter,           url: https://hunter.io/,            category: Email discovery,          status: alive,    access: freemium, free_trial: "yes",     checked: verified,  note: "Free plan 50 credits/mo; paid above. Native module `hunter`." }
   - { id: snov,          name: Snov.io,          url: https://snov.io/,              category: Email discovery,          status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free trial credits then paid." }
   - { id: fullcontact,   name: FullContact,      url: https://www.fullcontact.com/,  category: Person enrichment,        status: degraded, access: paid,     free_trial: "no",      checked: verified,  note: "Pivoted to enterprise identity resolution; self-serve person-enrichment free tier is gone. Sales-led only." }
   - { id: nameapi,       name: NameAPI,          url: https://www.nameapi.org/,      category: Name analysis,            status: alive,    access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier (stamps) then paid." }
@@ -74,7 +74,7 @@ providers:
   - { id: sociallinks,   name: Social Links,     url: https://sociallinks.io/,       category: OSINT enrichment,         status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "Enterprise SL API; paid only." }
 
   # ---- Domain, DNS, WHOIS & certs ----------------------------------------
-  - { id: securitytrails, name: SecurityTrails,  url: https://securitytrails.com/,   category: DNS / domain history,     status: alive,    access: freemium, free_trial: "limited", checked: knowledge, note: "Free tier tightened (~50/mo); paid above." }
+  - { id: securitytrails, name: SecurityTrails,  url: https://securitytrails.com/,   category: DNS / domain history,     status: alive,    access: freemium, free_trial: "limited", checked: knowledge, note: "Free tier tightened (~50/mo); paid above. Native module `securitytrails`." }
   - { id: whoxy,         name: Whoxy,            url: https://www.whoxy.com/,        category: WHOIS history,            status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "Cheap paid credits; no real free tier." }
   - { id: whoisology,    name: Whoisology,       url: https://whoisology.com/,       category: WHOIS history,            status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "Paid." }
   - { id: jsonwhoiscom,  name: JsonWHOIS,        url: https://jsonwhois.com/,        category: WHOIS,                    status: degraded, access: freemium, free_trial: "limited", checked: knowledge, note: "Low activity; confirm it is still maintained before relying on it." }
@@ -82,7 +82,7 @@ providers:
   - { id: certspotter,   name: Cert Spotter,     url: https://sslmate.com/certspotter/, category: Certificate transparency, status: alive,  access: freemium, free_trial: "yes",     checked: knowledge, note: "Free tier; paid for higher limits. (crt.sh is used keyless by default.)" }
   - { id: zetalytics,    name: Zetalytics,       url: https://zetalytics.com/,       category: Passive DNS,              status: alive,    access: paid,     free_trial: "yes",     checked: knowledge, note: "Free trial then paid." }
   - { id: c99,           name: C99.nl,           url: https://api.c99.nl/,           category: Domain / recon utility,   status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "Cheap lifetime key; no free tier." }
-  - { id: projectdiscovery, name: ProjectDiscovery Chaos, url: https://chaos.projectdiscovery.io/, category: Subdomain dataset, status: alive, access: free, free_trial: "yes", checked: knowledge, note: "Free API key for the public subdomain dataset." }
+  - { id: projectdiscovery, name: ProjectDiscovery Chaos, url: https://chaos.projectdiscovery.io/, category: Subdomain dataset, status: alive, access: free, free_trial: "yes", checked: knowledge, note: "Free API key for the public subdomain dataset. Native module `projectdiscovery`." }
   - { id: zonefiles,     name: Zonefiles.io,     url: https://zonefiles.io/,         category: Zone / domain data,       status: alive,    access: paid,     free_trial: "no",      checked: knowledge, note: "Paid." }
 
   # ---- Search engines & web ----------------------------------------------
@@ -109,6 +109,7 @@ providers:
   # ---- Imagery, geo & misc ----------------------------------------------
   - { id: googlemaps,    name: Google Maps Platform, url: https://cloud.google.com/maps-platform/, category: Geocoding,          status: alive,    access: paid,     free_trial: "yes",     checked: knowledge, note: "Monthly free credit then paid." }
   - { id: googlesafebrowsing, name: Google Safe Browsing, url: https://developers.google.com/safe-browsing, category: URL reputation, status: alive, access: free, free_trial: "yes", checked: knowledge, note: "Free Lookup API with a key." }
+  - { id: urlscan,       name: urlscan.io,       url: https://urlscan.io/,           category: URL reputation,           status: alive,    access: freemium, free_trial: "yes",     checked: verified,  note: "Search answers without a key (checked 2026-12-05); a free account key raises the quota. Native module `urlscan`." }
   - { id: flickr,        name: Flickr,           url: https://www.flickr.com/,       category: Imagery / social,         status: alive,    access: free,     free_trial: "yes",     checked: knowledge, note: "Free API key (non-commercial)." }
   - { id: wigle,         name: WiGLE,            url: https://wigle.net/,            category: Wi-Fi geolocation,        status: alive,    access: free,     free_trial: "yes",     checked: knowledge, note: "Free with an account; rate-limited." }
 

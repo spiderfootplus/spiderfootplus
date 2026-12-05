@@ -1,0 +1,3 @@
+https://www.virustotal.com/api/v3/domains/<host>  (header x-apikey)
+Hand-written on 2026-12-05 from the service's documented answer format: a live answer needs a key.
+Re-record with your own key and trim to a few records.

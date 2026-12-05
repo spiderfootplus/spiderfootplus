@@ -8,6 +8,7 @@ info:
   tags: [exposure, rabbitmq, messaging, panel]
 http:
   - method: GET
+    redirects: true
     path: ["/"]
     matchers-condition: and
     matchers:

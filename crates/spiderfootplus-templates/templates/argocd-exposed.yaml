@@ -9,6 +9,7 @@ info:
   tags: [exposure, argocd, kubernetes, cicd, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/api/version"]
     matchers-condition: and
     matchers:

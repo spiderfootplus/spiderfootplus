@@ -232,9 +232,12 @@ class Client:
         the message says how to mark it."""
         return self._call("GET", "/api/targets/classify", query={"q": target})
 
-    def scans(self) -> List[Scan]:
-        """Every scan, newest first."""
-        return self._call("GET", "/api/scans")
+    def scans(self, limit: Optional[int] = None, offset: int = 0) -> List[Scan]:
+        """Scans, newest first: every scan, or one page of them with ``limit``
+        (up to 1000) and ``offset``."""
+        if limit is None:
+            return self._call("GET", "/api/scans")
+        return self._call("GET", "/api/scans", query={"limit": limit, "offset": offset})
 
     def start_scan(
         self,
@@ -267,12 +270,16 @@ class Client:
         type: Optional[str] = None,
         limit: int = 500,
         offset: int = 0,
+        after: Optional[str] = None,
     ) -> List[Event]:
-        """One page of a scan's events (``limit`` up to 5000)."""
+        """One page of a scan's events, oldest first (``limit`` up to 5000).
+        ``after`` is the id of the last event of the previous page and gives
+        the page that follows it (``offset`` is then ignored); it needs a
+        server newer than 0.10."""
         return self._call(
             "GET",
             f"/api/scans/{_q(scan_id)}/events",
-            query={"type": type, "limit": limit, "offset": offset},
+            query={"type": type, "limit": limit, "offset": offset, "after": after},
         )
 
     def iter_events(

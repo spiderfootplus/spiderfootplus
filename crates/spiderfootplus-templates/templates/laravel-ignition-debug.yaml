@@ -9,6 +9,7 @@ info:
   tags: [exposure, laravel, debug, rce]
 http:
   - method: GET
+    redirects: true
     path: ["/_ignition/health-check"]
     matchers-condition: and
     matchers:

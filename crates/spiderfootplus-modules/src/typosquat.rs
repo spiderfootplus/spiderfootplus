@@ -6,15 +6,13 @@
 //! site, a brand-abuse page, or a defensively-owned domain worth tracking. This is
 //! pure generation + DNS resolution; it never contacts the look-alike's services.
 
+use crate::dns::{Dns, Setup};
 use crate::module_meta;
 use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
-use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig, ResolverOpts};
-use hickory_resolver::TokioAsyncResolver;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::collections::BTreeSet;
-use std::net::IpAddr;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
 
@@ -180,7 +178,7 @@ pub fn candidates(domain: &str, tlds: &[String], cap: usize) -> BTreeSet<String>
 }
 
 pub struct Typosquat {
-    resolver: Arc<OnceCell<TokioAsyncResolver>>,
+    resolver: Arc<OnceCell<Dns>>,
 }
 
 impl Default for Typosquat {
@@ -211,21 +209,15 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
 });
 
 impl Typosquat {
-    async fn resolver(&self) -> &TokioAsyncResolver {
+    async fn resolver(&self) -> &Dns {
         self.resolver
             .get_or_init(|| async {
-                let ips: Vec<IpAddr> = vec![
-                    "1.1.1.1".parse().unwrap(),
-                    "8.8.8.8".parse().unwrap(),
-                    "9.9.9.9".parse().unwrap(),
-                ];
-                let group = NameServerConfigGroup::from_ips_clear(&ips, 53, true);
-                let cfg = ResolverConfig::from_parts(None, vec![], group);
-                let mut opts = ResolverOpts::default();
-                opts.timeout = std::time::Duration::from_secs(3);
-                opts.attempts = 1;
-                opts.cache_size = 8192;
-                TokioAsyncResolver::tokio(cfg, opts)
+                Dns::new(
+                    Setup::new(crate::dns::public_servers())
+                        .timeout(std::time::Duration::from_secs(3))
+                        .attempts(1)
+                        .cache_size(8192),
+                )
             })
             .await
     }
@@ -233,12 +225,7 @@ impl Typosquat {
     async fn is_registered(&self, host: &str) -> bool {
         // A name that resolves to an address is live; even parked look-alikes
         // usually answer. NXDOMAIN means it is unregistered (or has no A/AAAA).
-        self.resolver()
-            .await
-            .lookup_ip(host)
-            .await
-            .map(|r| r.iter().next().is_some())
-            .unwrap_or(false)
+        self.resolver().await.addresses(host).await.is_ok()
     }
 }
 

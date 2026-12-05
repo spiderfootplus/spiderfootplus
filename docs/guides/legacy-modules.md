@@ -72,3 +72,12 @@ Modules with no key configured skip themselves at the start of a scan.
 - Native modules are preferred where one exists (they are faster and need no
   Python); the legacy set fills in the many sources that have no native
   module yet.
+- A legacy module whose native port is loaded (`sfp_shodan` beside `shodan`;
+  also `abuseipdb`, `alienvault`, `certspotter`, `fullhunt`, `gravatar`,
+  `hunter`, `leakix`, `projectdiscovery`, `securitytrails`, `urlscan`,
+  `virustotal`, `whois`) is left out of the module sets the scanner picks by
+  itself: both read the same source with the same key, and running both
+  would spend the key's quota twice. It is still listed, and still runs when
+  you name it: `-m sfp_shodan`. Some legacy modules read more of their
+  source than the native port does (`sfp_leakix` reports leaks and services,
+  `sfp_alienvault` reports URLs), so name them when you want that.

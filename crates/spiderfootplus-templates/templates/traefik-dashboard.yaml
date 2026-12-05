@@ -6,6 +6,7 @@ info:
   tags: [exposure, panel, proxy]
 http:
   - method: GET
+    redirects: true
     path: ["/dashboard/", "/"]
     stop-at-first-match: true
     matchers-condition: and

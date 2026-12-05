@@ -6,6 +6,7 @@ info:
   tags: [exposure, config, secret]
 http:
   - method: GET
+    redirects: true
     path: ["/.npmrc"]
     matchers-condition: and
     matchers:

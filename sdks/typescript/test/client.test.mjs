@@ -33,6 +33,7 @@ before(async () => {
     const p = u.pathname;
     if (p === "/api/version") return send(res, 200, { name: "spiderfootplus", version: "0.7.0" });
     if (p === "/api/scans" && req.method === "POST") return send(res, 201, { id: "s1", status: "RUNNING" });
+    if (p === "/api/scans" && req.method === "GET") return send(res, 200, [{ id: "s1", status: "FINISHED" }]);
     if (p === "/api/scans/s1") {
       polls += 1;
       return send(res, 200, { id: "s1", status: polls >= 3 ? "FINISHED" : "RUNNING" });
@@ -116,6 +117,19 @@ test("iterEvents pages through every event", async () => {
 test("events drops unset query params", async () => {
   await client().events("s1");
   assert.ok(!("type" in seen.at(-1).query));
+  assert.ok(!("after" in seen.at(-1).query));
+});
+
+test("events sends the cursor", async () => {
+  await client().events("s1", { limit: 2, after: "1" });
+  assert.equal(seen.at(-1).query.after, "1");
+});
+
+test("scans pages only when asked", async () => {
+  assert.equal((await client().scans())[0].id, "s1");
+  assert.deepEqual(seen.at(-1).query, {});
+  await client().scans({ limit: 50, offset: 100 });
+  assert.deepEqual(seen.at(-1).query, { limit: "50", offset: "100" });
 });
 
 test("export returns bytes", async () => {

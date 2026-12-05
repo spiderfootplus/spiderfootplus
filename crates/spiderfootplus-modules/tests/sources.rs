@@ -346,6 +346,220 @@ async fn related_domains_lists_cohosted_names() {
     assert!(!ev.is_empty(), "no co-hosted names");
 }
 
+// ---- IPv6 -------------------------------------------------------------------
+
+fn text(needle: &'static str, body: &str) -> Route {
+    Route {
+        needle,
+        status: 200,
+        body: body.to_string(),
+        content_type: "text/plain",
+    }
+}
+
+#[tokio::test]
+async fn geoip_places_an_ipv6_address() {
+    let (base, seen) = serve(vec![json(
+        "/2001:4860:4860::8888",
+        "geoip",
+        "2001-4860-4860--8888.json",
+    )])
+    .await;
+    let (res, ev) = run(
+        "geoip",
+        "example.com",
+        "IPV6_ADDRESS",
+        "2001:4860:4860::8888",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert!(
+        t.get("GEOINFO").is_some_and(
+            |v| v[0].starts_with("2001:4860:4860::8888: ") && v[0].contains("United States")
+        ),
+        "{t:?}"
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn internetdb_writes_an_ipv6_port_in_brackets() {
+    let (base, _) = serve(vec![json(
+        "/2001:4860:4860::8888",
+        "internetdb",
+        "2001-4860-4860--8888.json",
+    )])
+    .await;
+    let (res, ev) = run(
+        "internetdb",
+        "example.com",
+        "IPV6_ADDRESS",
+        "2001:4860:4860::8888",
+        &[("api_base", &base), ("delay_ms", "0"), ("kev_url", "")],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    let mut ports = t.get("TCP_PORT_OPEN").cloned().unwrap_or_default();
+    ports.sort();
+    assert_eq!(
+        ports,
+        ["[2001:4860:4860::8888]:443", "[2001:4860:4860::8888]:53"],
+        "{t:?}"
+    );
+}
+
+#[tokio::test]
+async fn internetdb_drops_a_port_that_is_not_one() {
+    let (base, _) = serve(vec![text(
+        "/8.8.8.8",
+        r#"{"cpes":[],"hostnames":[],"ip":"8.8.8.8","ports":[53,70000,-1,"443"],"tags":[],"vulns":[]}"#,
+    )])
+    .await;
+    let (res, ev) = run(
+        "internetdb",
+        "example.com",
+        "IP_ADDRESS",
+        "8.8.8.8",
+        &[("api_base", &base), ("delay_ms", "0"), ("kev_url", "")],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(t.get("TCP_PORT_OPEN"), Some(&vec!["8.8.8.8:53"]), "{t:?}");
+}
+
+/// An address that is not public is never sent to an outside source,
+/// however it is written.
+#[tokio::test]
+async fn a_private_address_is_never_looked_up() {
+    let private = [
+        ("IP_ADDRESS", "10.0.0.1"),
+        ("IP_ADDRESS", "100.64.0.1"),
+        ("IP_ADDRESS", "169.254.169.254"),
+        ("IP_ADDRESS", "127.0.0.1"),
+        ("IPV6_ADDRESS", "::1"),
+        ("IPV6_ADDRESS", "fd00::1"),
+        ("IPV6_ADDRESS", "fe80::1"),
+        ("IPV6_ADDRESS", "2001:db8::1"),
+        ("IPV6_ADDRESS", "::ffff:10.0.0.1"),
+        ("IPV6_ADDRESS", "::ffff:169.254.169.254"),
+        ("IPV6_ADDRESS", "not an address"),
+    ];
+    for (module, opt) in [
+        ("geoip", "api_base"),
+        ("internetdb", "api_base"),
+        ("asn_map", "api_base"),
+    ] {
+        let (base, seen) = serve(vec![]).await;
+        for (ty, addr) in private {
+            let (res, ev) = run(
+                module,
+                "example.com",
+                ty,
+                addr,
+                &[(opt, &base), ("delay_ms", "0"), ("kev_url", "")],
+            )
+            .await;
+            res.unwrap();
+            assert!(ev.is_empty(), "{module} {addr}: {ev:?}");
+        }
+        let seen = seen.lock().unwrap();
+        assert!(seen.is_empty(), "{module} asked about {seen:?}");
+    }
+}
+
+#[tokio::test]
+async fn reputation_checks_ipv6_addresses_and_netblocks() {
+    let (base, _) = serve(vec![
+        text(
+            "/ips",
+            "# malware\n198.51.100.7\n2001:db8:9::5\nnot an address\n",
+        ),
+        text("/drop4", "; Spamhaus DROP\n198.51.100.0/24 ; SBL1\n"),
+        text("/drop6", "; Spamhaus DROPv6\n2001:db8:40::/44 ; SBL2\n"),
+    ])
+    .await;
+    let ips = format!("{base}/ips");
+    let drop4 = format!("{base}/drop4");
+    let drop6 = format!("{base}/drop6");
+    let opts = [
+        ("malware_feed", ""),
+        ("phishing_feed", ""),
+        ("malware_ip_feed", ips.as_str()),
+        ("spam_netblock_feed", drop4.as_str()),
+        ("spam_netblock_feed_v6", drop6.as_str()),
+    ];
+    let check = |ty: &'static str, addr: &'static str| async move {
+        let (res, ev) = run("reputation", "example.com", ty, addr, &opts).await;
+        res.unwrap();
+        let mut t = types(&ev)
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        t.retain(|x| !x.starts_with("VULNERABILITY"));
+        t
+    };
+    assert_eq!(
+        check("IPV6_ADDRESS", "2001:db8:9::5").await,
+        ["MALICIOUS_IPADDR"]
+    );
+    assert_eq!(
+        check("IPV6_ADDRESS", "2001:DB8:41::7").await,
+        ["BLACKLISTED_IPADDR"]
+    );
+    assert!(check("IPV6_ADDRESS", "2001:db8:50::7").await.is_empty());
+    // IPv4 as before, and an IPv4 address written as IPv6.
+    assert_eq!(
+        check("IP_ADDRESS", "198.51.100.7").await,
+        ["BLACKLISTED_IPADDR", "MALICIOUS_IPADDR"]
+    );
+    assert_eq!(
+        check("IPV6_ADDRESS", "::ffff:198.51.100.9").await,
+        ["BLACKLISTED_IPADDR"]
+    );
+    assert!(check("IP_ADDRESS", "198.51.101.7").await.is_empty());
+}
+
+#[tokio::test]
+async fn scandb_pivot_types_addresses_by_family() {
+    let (base, _) = serve(vec![text(
+        "/shodan/host/search",
+        r#"{"matches":[
+            {"ip_str":"2001:4860:4860::8888","hostnames":[]},
+            {"ip_str":"8.8.4.4","hostnames":["dns.google"]},
+            {"ip_str":"10.0.0.5","hostnames":[]},
+            {"ip_str":"fd00::5","hostnames":[]},
+            {"ip_str":"not an address","hostnames":[]}
+        ],"total":5}"#,
+    )])
+    .await;
+    let (res, ev) = run(
+        "scandb_pivot",
+        "example.com",
+        "FAVICON_HASH",
+        "-1234567",
+        &[("shodan_key", "test-key"), ("shodan_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(
+        t.get("IPV6_ADDRESS"),
+        Some(&vec!["2001:4860:4860::8888"]),
+        "{t:?}"
+    );
+    assert_eq!(t.get("IP_ADDRESS"), Some(&vec!["8.8.4.4"]), "{t:?}");
+    assert_eq!(
+        t.get("AFFILIATE_INTERNET_NAME"),
+        Some(&vec!["dns.google"]),
+        "{t:?}"
+    );
+    assert_eq!(ev.len(), 3, "{ev:?}");
+}
+
 #[tokio::test]
 async fn infostealer_reports_counts_never_credentials() {
     let (base, _) = serve(vec![json(

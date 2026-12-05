@@ -5,6 +5,7 @@ info:
   tags: [exposure, apache, config]
 http:
   - method: GET
+    redirects: true
     path: ["/.htaccess", "/.htpasswd"]
     stop-at-first-match: true
     matchers-condition: and

@@ -431,8 +431,18 @@ paths:
   /api/scans:
     get:
       summary: List scans, newest first
+      description: >-
+        Every scan when `limit` is left out. With `limit`, one page; the
+        `X-Total-Count` response header carries how many scans there are in all.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Scan" } } } } }
+        "200":
+          description: OK
+          headers:
+            X-Total-Count: { description: How many scans are stored, schema: { type: integer } }
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Scan" } } } }
     post:
       summary: Start a scan
       requestBody:
@@ -459,28 +469,40 @@ paths:
       - { name: type, in: query, schema: { type: string } }
       - { name: limit, in: query, schema: { type: integer, default: 500, maximum: 5000 } }
       - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      - name: after
+        in: query
+        description: >-
+          The id of the last event of the previous page; returns the page that
+          follows it and `offset` is ignored. Steadier than `offset` on a scan
+          that is still running, and as fast on the last page as on the first.
+        schema: { type: string, format: uuid }
     get:
-      summary: Events of a scan
+      summary: Events of a scan, oldest first
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Event" } } } } }
+        "400": { description: "`after` names no event of this scan", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: No such scan }
   /api/scans/{id}/summary:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     get:
       summary: Event counts per type
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { type: { type: string }, count: { type: integer } } } } } } }
+        "404": { description: No such scan }
   /api/scans/{id}/correlations:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     get:
       summary: Correlation findings
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Correlation" } } } } }
+        "404": { description: No such scan }
   /api/scans/{id}/grade:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     get:
       summary: Posture grade (A-F) and score from the scan's findings
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Grade" } } } }
+        "404": { description: No such scan }
   /api/scans/{id}/push:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     post:
@@ -521,6 +543,7 @@ paths:
       summary: Last 500 log lines
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LogLine" } } } } }
+        "404": { description: No such scan }
   /api/scans/{id}/stream:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     get:

@@ -9,6 +9,7 @@ info:
   tags: [exposure, spark, bigdata, misconfig, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/json/"]
     matchers-condition: and
     matchers:

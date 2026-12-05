@@ -84,7 +84,7 @@ impl Report {
 }
 
 pub fn probes() -> anyhow::Result<Vec<Probe>> {
-    Ok(serde_yaml::from_str(PROBES)?)
+    crate::yaml::from_str(PROBES).map_err(anyhow::Error::msg)
 }
 
 /// Words a module uses in a note when its source is down but it carried on.

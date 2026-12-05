@@ -6,6 +6,7 @@ info:
   tags: [exposure, logs, aspnet]
 http:
   - method: GET
+    redirects: true
     path: ["/elmah.axd"]
     matchers-condition: and
     matchers:

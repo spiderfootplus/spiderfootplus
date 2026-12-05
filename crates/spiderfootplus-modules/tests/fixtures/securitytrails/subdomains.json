@@ -1,0 +1,13 @@
+{
+ "endpoint": "/v1/domain/example.com/subdomains",
+ "meta": {
+  "limit_reached": false
+ },
+ "subdomain_count": 4,
+ "subdomains": [
+  "www",
+  "mail",
+  "dev.api",
+  "legacy-vpn"
+ ]
+}

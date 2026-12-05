@@ -18,6 +18,11 @@ grade and a report.
 One binary. Terminal, web UI, REST API and an MCP server share the same engine
 and the same contract.
 
+<p>
+  <img src="assets/screenshots/overview.png" width="49%" alt="The web UI's overview of a scan: posture grade, counts of what was found and the top findings">
+  <img src="assets/screenshots/graph.png" width="49%" alt="The web UI's relationship graph of a scan, with a filter for each event type">
+</p>
+
 > ⚠️ **Authorised use only.** Spiderfootplus actively contacts systems (DNS
 > brute force, port scanning, HTTP/TLS probing, vulnerability templates). Run it
 > **only against assets you own or are explicitly authorised, in writing, to
@@ -33,11 +38,12 @@ and the same contract.
 | **Vulnerability checks** | 57 YAML exposure templates (nuclei-compatible format + importer), 43 secret detectors, version → CVE enrichment (NVD) graded by CISA KEV / FIRST EPSS / public-exploit references |
 | **Attack-surface pivots** | origin-server discovery behind a CDN, favicon-hash reverse pivot through scan databases (Shodan/FOFA, your key), GraphQL engine fingerprinting, cloud-bucket & cloud-range checks |
 | **Intelligence** | threat/reputation feeds, breach & infostealer exposure (counts & sources, never plaintext credentials), people/username/org pivots across 187 entity & relationship types |
+| **Your keys, more depth** | native modules for Shodan, VirusTotal, SecurityTrails, AlienVault OTX, AbuseIPDB, Hunter, ProjectDiscovery Chaos, LeakIX and FullHunt use your own API key and skip themselves without one; urlscan.io needs none |
 | **Correlation** | 47 built-in rules flag what matters (expired/mismatched certs, open buckets, exposed admin panels, stale hosts, cross-source malicious hits) and produce a graded report |
 | **OPSEC** | `--proxy` / `--tor` to route traffic, `--strict` to drop modules that would leak your IP past a proxy, and a per-scan exposure summary |
 | **Legacy runtime** | an optional, feature-gated Python bridge runs community modules unchanged while they are ported to Rust |
 
-55 native Rust modules today. The default build needs nothing but the binary —
+65 native Rust modules today. The default build needs nothing but the binary —
 no API key is required to get a first useful result.
 
 ## Install
@@ -157,6 +163,7 @@ spiderfootplus try crtsh DOMAIN_NAME example.com          # run one module on on
 spiderfootplus scans                                      # list stored operations
 spiderfootplus show <scan-id>                             # status, type counts, findings
 spiderfootplus diff <old-id> <new-id>                     # compare two scans of a target
+spiderfootplus prune --older-than 90d                     # delete old scans, shrink the database
 spiderfootplus summarize                                  # executive brief by Claude (your own key)
 spiderfootplus watch example.com --every 6h               # re-scan on a schedule, alert on change
 spiderfootplus rules                                      # list correlation rules
@@ -189,8 +196,8 @@ use; scans go to one database in your data folder), or use
 | GET | `/api/modules` | module metadata |
 | GET | `/api/event-types` | the taxonomy |
 | POST | `/api/scans` | `{ "target": "example.com", "use_case": "footprint" }` or `"modules": [...]` |
-| GET | `/api/scans`, `/api/scans/:id` | list / detail |
-| GET | `/api/scans/:id/events?type=IP_ADDRESS&limit=500` | results |
+| GET | `/api/scans?limit=100&offset=0`, `/api/scans/:id` | list (newest first; `X-Total-Count` has the total) / detail |
+| GET | `/api/scans/:id/events?type=IP_ADDRESS&limit=500&after=<event-id>` | results; `after` continues from the last event of the previous page |
 | GET | `/api/scans/:id/summary` | counts per type |
 | GET | `/api/scans/:id/correlations` | findings from the correlation rules |
 | GET | `/api/scans/:id/grade` | posture grade (A–F) and score |

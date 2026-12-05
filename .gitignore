@@ -19,3 +19,11 @@ spiderfootplus.yaml
 /sdks/typescript/dist
 /sdks/python/build
 *.egg-info/
+# Local-only folders: the website has its own repository
+# (spiderfootplus/spiderfootplus-web); the rest is per-machine agent tooling
+# and marketing working notes.
+/website
+/aeo
+/.agents
+/.claude
+/skills-lock.json

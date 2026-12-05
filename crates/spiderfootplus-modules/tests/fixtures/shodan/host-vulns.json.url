@@ -1,0 +1,3 @@
+https://api.shodan.io/shodan/host/<ip>?key=<key>
+Hand-written on 2026-12-05 from the service's documented answer format: a record with CVEs, which the recorded host.json lacks.
+Re-record with your own key and trim to a few records.

@@ -6,6 +6,7 @@ info:
   tags: [exposure, spring, actuator, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/actuator", "/actuator/health"]
     matchers-condition: and
     matchers:

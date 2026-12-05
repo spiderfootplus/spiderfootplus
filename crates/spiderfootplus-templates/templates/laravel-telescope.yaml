@@ -5,6 +5,7 @@ info:
   tags: [exposure, laravel, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/telescope/requests", "/telescope"]
     stop-at-first-match: true
     matchers-condition: and

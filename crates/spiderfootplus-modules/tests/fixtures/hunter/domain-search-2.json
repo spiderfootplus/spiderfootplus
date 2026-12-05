@@ -1,0 +1,76 @@
+{
+ "data": {
+  "domain": "example.com",
+  "disposable": false,
+  "webmail": false,
+  "accept_all": false,
+  "pattern": "{first}.{last}",
+  "organization": "Example Inc",
+  "emails": [
+   {
+    "value": "Ravi.Patel@example.com",
+    "type": "personal",
+    "confidence": 88,
+    "first_name": "Ravi",
+    "last_name": "Patel",
+    "position": "Engineer",
+    "seniority": null,
+    "department": null,
+    "linkedin": null,
+    "twitter": null,
+    "phone_number": null,
+    "verification": {
+     "date": null,
+     "status": null
+    },
+    "sources": [
+     {
+      "domain": "example.com",
+      "uri": "https://www.example.com/about",
+      "extracted_on": "2026-05-01",
+      "last_seen_on": "2026-11-01",
+      "still_on_page": true
+     }
+    ]
+   },
+   {
+    "value": "partner@other.test",
+    "type": "personal",
+    "confidence": 90,
+    "first_name": "Pat",
+    "last_name": "Ner",
+    "position": null,
+    "seniority": null,
+    "department": null,
+    "linkedin": null,
+    "twitter": null,
+    "phone_number": null,
+    "verification": {
+     "date": null,
+     "status": null
+    },
+    "sources": [
+     {
+      "domain": "example.com",
+      "uri": "https://www.example.com/about",
+      "extracted_on": "2026-05-01",
+      "last_seen_on": "2026-11-01",
+      "still_on_page": true
+     }
+    ]
+   }
+  ]
+ },
+ "meta": {
+  "results": 5,
+  "limit": 3,
+  "offset": 3,
+  "params": {
+   "domain": "example.com",
+   "company": null,
+   "type": null,
+   "seniority": null,
+   "department": null
+  }
+ }
+}

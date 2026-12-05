@@ -5,6 +5,7 @@ info:
   tags: [exposure, apache, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/server-status"]
     matchers-condition: and
     matchers:

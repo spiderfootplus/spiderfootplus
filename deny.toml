@@ -5,24 +5,19 @@
 
 [advisories]
 # RUSTSEC advisory database. Unlisted = error; vulnerabilities fail the check.
-# The entries below are advisories in TRANSITIVE dependencies (not Better
-# Spider's own code) for which no semver-compatible fix is available yet. They
+# The entries below are advisories in dependencies (not Spiderfootplus's own
+# code) for which no fix is available within the supported Rust version. They
 # are documented here openly rather than hidden, and are low real-world impact
 # for this tool's usage. Each is tracked and will be dropped as upstream fixes
 # land (Dependabot bumps the deps). Revisit this list every release.
 ignore = [
-    # --- TLS stack: pulled in transitively via reqwest (rustls-tls). ---
-    "RUSTSEC-2026-0346", # rustls: Debug impls could expose TLS secrets — we never Debug-print rustls session values.
-    "RUSTSEC-2026-0349", # rustls: ServerHello downgrade — client-side; outbound probe connections only.
-    "RUSTSEC-2026-0098", # rustls-webpki: URI name-constraint handling.
-    "RUSTSEC-2026-0099", # rustls-webpki: wildcard name-constraint handling.
-    "RUSTSEC-2026-0104", # rustls-webpki: panic parsing a malformed CRL.
-    "RUSTSEC-2026-0382", # rustls-webpki: distrusted-intermediate acceptance.
-    # --- DNS stack: via hickory-resolver. ---
-    "RUSTSEC-2026-0119", # hickory-proto: O(n^2) name compression (encoding DoS).
+    # --- SQLite: via sqlx-sqlite. ---
+    # A flaw in the bundled C SQLite. The fix is libsqlite3-sys 0.39, which
+    # needs Rust 1.94, above this workspace's 1.89 floor. The scanner runs only
+    # its own SQL against its own local database file.
+    "RUSTSEC-2026-0459", # libsqlite3-sys: C SQLite CVE-2026-119375.
     # --- Unmaintained (informational; no vulnerability). ---
-    "RUSTSEC-2025-0134", # rustls-pemfile unmaintained (transitive).
-    "RUSTSEC-2024-0449", # unsafe-libyaml unmaintained (via serde_yaml) — migrate to a maintained YAML crate.
+    "RUSTSEC-2026-0543", # chrono unmaintained — no replacement release; also required by sqlx's `chrono` feature.
 ]
 
 [licenses]

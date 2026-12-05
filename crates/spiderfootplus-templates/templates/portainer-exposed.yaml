@@ -9,6 +9,7 @@ info:
   tags: [exposure, portainer, docker, kubernetes, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/api/status", "/api/system/status"]
     stop-at-first-match: true
     matchers-condition: and

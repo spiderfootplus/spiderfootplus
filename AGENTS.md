@@ -52,19 +52,32 @@ smoke-tests both macOS targets. CI also runs:
   language or std features newer than 1.89 in default-feature code, and do not
   add a default dependency whose `rust-version` is above 1.89.
 - **legacy**: `pip install -r modules/requirements.txt`, then
-  `cargo build -p spiderfootplus --features legacy --locked` and a smoke run of
-  `spiderfootplus --legacy modules/legacy modules`. pyo3 0.30 needs Rust 1.85+,
-  below the workspace floor.
+  `cargo build -p spiderfootplus --features legacy --locked`, a smoke run of
+  `spiderfootplus --legacy modules/legacy modules`, and the bridge's tests:
+  `python -I modules/tests/test_bridge.py modules` and
+  `cargo test -p spiderfootplus-python --features legacy --locked`. pyo3 0.30
+  needs Rust 1.85+, below the workspace floor.
+- **web ui**: `node --test crates/spiderfootplus-api/tests/ui/lint.test.mjs
+  crates/spiderfootplus-api/tests/ui/lib.test.mjs` (static checks and unit
+  tests, no dependencies), then `node
+  crates/spiderfootplus-api/tests/ui/smoke.mjs --require`, which opens every
+  page in headless Chrome against a freshly built binary and fails on a
+  script error.
+- **coverage**: `cargo llvm-cov` over the workspace, written to the job
+  summary. A report, not a gate.
 - **cargo-deny** (`deny.toml`): advisories, licences, bans, sources. It
-  currently fails on `main` because of upstream advisories in `hickory-proto` and
-  `libsqlite3-sys` (their fixes need Rust 1.88+ and 1.94+) and the
-  unmaintained `chrono`. Don't treat that as
-  caused by your change; do check your change adds no new entry.
+  passes. The upstream advisories that cannot be fixed on Rust 1.89 are
+  listed in `deny.toml`, each with the reason it does not apply; remove an
+  entry when its fix becomes reachable, and check your change adds no new one.
+
+The tests in `tests/properties.rs` (core and templates) draw their inputs
+from a seeded generator; a failure prints the input. `SFP_PROPTEST_CASES`
+raises the number of cases.
 
 Quick manual checks with the built binary:
 
 ```sh
-spiderfootplus modules            # 55 native modules
+spiderfootplus modules            # 65 native modules
 spiderfootplus rules              # correlation rules
 spiderfootplus templates          # vulnerability templates
 spiderfootplus try crtsh DOMAIN_NAME example.com   # run one module on one input
@@ -93,6 +106,11 @@ spiderfootplus try crtsh DOMAIN_NAME example.com   # run one module on one input
 - **Proxy-aware.** Use the shared HTTP client so `--proxy` / `--tor` apply. A
   module that opens raw TCP connections bypasses the proxy, so it must carry the
   `rawtcp` flag in its `ModuleMeta`; `--strict` drops every module with that flag.
+- **Shared helpers, not the library.** YAML is read and written through
+  `spiderfootplus_core::yaml`; DNS is asked through `dns::Dns` in the modules
+  crate, which asks for IPv4 and IPv6 together; "is this address public" and
+  `host:port` text come from `net.rs` there. A module that keeps its own copy
+  drifts from the others.
 - **CHANGELOG.** Add user-facing changes under `## [Unreleased]` in
   `CHANGELOG.md` (Keep a Changelog format).
 - **Counts in prose.** The README quotes module, template, detector, rule and
@@ -122,6 +140,9 @@ spiderfootplus try crtsh DOMAIN_NAME example.com   # run one module on one input
   runs under a strict CSP: no inline scripts, nothing from other origins. In a
   debug build, `SPIDERFOOTPLUS_UI_DIR=crates/spiderfootplus-api/static
   spiderfootplus serve` reads the UI from disk, so edits need only a reload.
+  Run the two `node` commands of the **web ui** CI job before you push; the
+  lint fails on markup built outside `html`, a direct `fetch()`, an inline
+  handler or an import of a name that is not exported.
 
 ## Releasing
 

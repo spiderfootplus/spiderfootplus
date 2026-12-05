@@ -26,6 +26,20 @@ Spiderfootplus is a Rust workspace of small crates:
   module, so a slow module cannot hold up the rest. Each worker runs up to
   `module_concurrency` handlers at once (fewer when the module asks, as
   rate-limited sources do), all under the scan-wide `max_concurrency`.
+- **Scans end.** A handler that runs longer than `handler_timeout_secs` (30
+  minutes by default) is abandoned and logged, and what it had reported is
+  kept, so one stuck module cannot hold a scan open. `max_scan_secs`
+  (`scan --max-time`) stops a whole scan at a time limit. A running scan
+  writes a heartbeat to its record every few seconds; a scan whose process
+  died is closed as `ABORTED` the next time the database is opened, with its
+  findings worked out from what it had, and `resume` continues it. `serve`
+  stops its scans the same way on Ctrl+C or SIGTERM.
+- **Bounded memory.** Module queues hold up to `queue_memory_mb` of waiting
+  event data. Past that, new events are queued by id and read back from the
+  database when a handler is free, so a slow module behind a fast one costs
+  disk, not memory. A batch of events that cannot be written is retried; if
+  it still fails the scan ends as `FAILED` instead of carrying on without its
+  results.
 - **Per-scan module state.** A module instance serves every scan in the process;
   what it remembers during a scan (what it has looked up, how much it has
   fetched) lives with that scan and is dropped when it ends.

@@ -247,8 +247,10 @@ export class Client {
   }
 
   /** Every scan, newest first. */
-  scans(): Promise<Scan[]> {
-    return this.call("GET", "/api/scans");
+  /** Scans, newest first: every scan, or one page of them with `limit` (up to 1000) and `offset`. */
+  scans(opts: { limit?: number; offset?: number } = {}): Promise<Scan[]> {
+    if (opts.limit === undefined) return this.call("GET", "/api/scans");
+    return this.call("GET", "/api/scans", { query: { limit: opts.limit, offset: opts.offset ?? 0 } });
   }
   /** Start a scan. use_case: passive, footprint (default), investigate or all. */
   startScan(scan: NewScan): Promise<ScanStarted> {
@@ -261,10 +263,17 @@ export class Client {
   deleteScan(id: string): Promise<void> {
     return this.call("DELETE", `/api/scans/${q(id)}`);
   }
-  /** One page of a scan's events (limit up to 5000). */
-  events(id: string, opts: { type?: string; limit?: number; offset?: number } = {}): Promise<Event[]> {
+  /**
+   * One page of a scan's events, oldest first (limit up to 5000). `after` is
+   * the id of the last event of the previous page and gives the page that
+   * follows it (`offset` is then ignored); it needs a server newer than 0.10.
+   */
+  events(
+    id: string,
+    opts: { type?: string; limit?: number; offset?: number; after?: string } = {},
+  ): Promise<Event[]> {
     return this.call("GET", `/api/scans/${q(id)}/events`, {
-      query: { type: opts.type, limit: opts.limit ?? 500, offset: opts.offset ?? 0 },
+      query: { type: opts.type, limit: opts.limit ?? 500, offset: opts.offset ?? 0, after: opts.after },
     });
   }
   /** Every event of a scan, fetched page by page. */

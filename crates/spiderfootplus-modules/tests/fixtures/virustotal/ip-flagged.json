@@ -1,0 +1,23 @@
+{
+ "data": {
+  "id": "192.88.99.1",
+  "type": "ip_address",
+  "links": {
+   "self": "https://www.virustotal.com/api/v3/ip_addresses/192.88.99.1"
+  },
+  "attributes": {
+   "last_analysis_stats": {
+    "harmless": 60,
+    "malicious": 4,
+    "suspicious": 1,
+    "undetected": 28,
+    "timeout": 0
+   },
+   "reputation": -5,
+   "asn": 64500,
+   "as_owner": "Example Hosting",
+   "country": "NL",
+   "network": "192.88.99.0/24"
+  }
+ }
+}

@@ -5,6 +5,7 @@ info:
   tags: [exposure, git]
 http:
   - method: GET
+    redirects: true
     path: ["/.git/config"]
     matchers-condition: and
     matchers:

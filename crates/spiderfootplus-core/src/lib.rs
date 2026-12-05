@@ -29,6 +29,7 @@ pub mod scope;
 pub mod store;
 pub mod target;
 pub mod types;
+pub mod yaml;
 
 pub use config::{GlobalConfig, ModuleOptions};
 pub use correlation::{Correlation, Rule};
@@ -40,7 +41,7 @@ pub use providers::Provider;
 pub use registry::ModuleRegistry;
 pub use scan::{ScanHandle, ScanStatus, Scanner};
 pub use scope::Scope;
-pub use store::{ModuleHealth, Store};
+pub use store::{EventFilter, ModuleHealth, Store};
 pub use target::{Target, TargetKind};
 pub use types::{EventKind, EventType, EventTypes};
 

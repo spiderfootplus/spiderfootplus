@@ -6,6 +6,7 @@ info:
   tags: [exposure, scm]
 http:
   - method: GET
+    redirects: true
     path: ["/.hg/requires"]
     matchers-condition: and
     matchers:

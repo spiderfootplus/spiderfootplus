@@ -9,6 +9,7 @@ info:
   tags: [exposure, docker, rce, misconfig, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/version"]
     matchers-condition: and
     matchers:

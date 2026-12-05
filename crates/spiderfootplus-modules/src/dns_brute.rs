@@ -4,11 +4,10 @@
 //! Optional one-level mutations of names already discovered (dev-api, api2…)
 //! give deeper coverage without a second tool.
 
+use crate::dns::{Dns, Setup};
 use crate::module_meta;
 use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
-use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig, ResolverOpts};
-use hickory_resolver::TokioAsyncResolver;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::collections::HashSet;
 use std::net::IpAddr;
@@ -17,7 +16,7 @@ use tokio::sync::OnceCell;
 
 pub struct DnsBrute {
     meta: ModuleMeta,
-    resolver: Arc<OnceCell<TokioAsyncResolver>>,
+    resolver: Arc<OnceCell<Dns>>,
 }
 
 const WORDLIST: &str = include_str!("../data/subdomains.txt");
@@ -47,37 +46,21 @@ impl Default for DnsBrute {
 }
 
 impl DnsBrute {
-    async fn resolver(&self) -> &TokioAsyncResolver {
+    async fn resolver(&self) -> &Dns {
         self.resolver
             .get_or_init(|| async {
-                let ips: Vec<IpAddr> = vec![
-                    "1.1.1.1".parse().unwrap(),
-                    "8.8.8.8".parse().unwrap(),
-                    "9.9.9.9".parse().unwrap(),
-                ];
-                let group = NameServerConfigGroup::from_ips_clear(&ips, 53, true);
-                let cfg = ResolverConfig::from_parts(None, vec![], group);
-                let mut opts = ResolverOpts::default();
-                opts.timeout = std::time::Duration::from_secs(3);
-                opts.attempts = 1;
-                opts.cache_size = 8192;
-                TokioAsyncResolver::tokio(cfg, opts)
+                Dns::new(
+                    Setup::new(crate::dns::public_servers())
+                        .timeout(std::time::Duration::from_secs(3))
+                        .attempts(1)
+                        .cache_size(8192),
+                )
             })
             .await
     }
 
     async fn resolves(&self, host: &str) -> Option<Vec<IpAddr>> {
-        match self.resolver().await.lookup_ip(host).await {
-            Ok(r) => {
-                let v: Vec<IpAddr> = r.iter().collect();
-                if v.is_empty() {
-                    None
-                } else {
-                    Some(v)
-                }
-            }
-            Err(_) => None,
-        }
+        self.resolver().await.addresses(host).await.ok()
     }
 
     /// A wildcard domain answers for a random, certainly-nonexistent label.

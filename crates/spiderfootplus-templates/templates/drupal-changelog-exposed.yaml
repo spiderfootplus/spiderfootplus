@@ -8,6 +8,7 @@ info:
   tags: [exposure, drupal, version]
 http:
   - method: GET
+    redirects: true
     path: ["/CHANGELOG.txt", "/core/CHANGELOG.txt"]
     matchers-condition: and
     matchers:

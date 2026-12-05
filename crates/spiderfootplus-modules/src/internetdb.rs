@@ -10,6 +10,7 @@
 //! software inventory. No key is ever required.
 
 use crate::module_meta;
+use crate::net::is_public;
 use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use serde_json::Value;
@@ -19,24 +20,6 @@ use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
-
-/// Public, routable addresses only — never look up RFC1918, loopback, link-local
-/// or other non-routable space.
-fn is_public(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.octets()[0] == 0
-                || v4.octets()[0] >= 224)
-        }
-        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified()),
-    }
-}
 
 /// Parse a CPE (2.2 `cpe:/a:vendor:product:version` or 2.3
 /// `cpe:2.3:a:vendor:product:version:…`) into a (product, optional-version) pair,
@@ -113,7 +96,7 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         categories: ["Passive DNS and Reputation"],
         use_cases: [UseCase::Passive, UseCase::Footprint, UseCase::Investigate],
         flags: ["slow"],
-        watched: ["IP_ADDRESS"],
+        watched: ["IP_ADDRESS", "IPV6_ADDRESS"],
         produced: ["TCP_PORT_OPEN", "SOFTWARE_USED", "INTERNET_NAME", "AFFILIATE_INTERNET_NAME", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM"],
         options: [
             ("api_base", "https://internetdb.shodan.io", "Shodan InternetDB base URL (no key required)"),
@@ -200,8 +183,13 @@ impl Module for InternetDb {
         // Open ports.
         if ctx.opt_bool("ports") {
             if let Some(ports) = v.get("ports").and_then(Value::as_array) {
-                for p in ports.iter().filter_map(Value::as_u64) {
-                    self.emit_unique("TCP_PORT_OPEN", format!("{ip_str}:{p}"), ctx, event)
+                let ports = ports
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .filter_map(|p| u16::try_from(p).ok());
+                for p in ports {
+                    // An IPv6 address goes in brackets in front of a port.
+                    self.emit_unique("TCP_PORT_OPEN", crate::net::with_port(&ip, p), ctx, event)
                         .await;
                 }
             }

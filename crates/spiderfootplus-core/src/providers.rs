@@ -36,7 +36,7 @@ const RAW: &str = include_str!(env!("SFP_PROVIDERS_YAML"));
 
 /// Every registered provider, sorted by category then name.
 pub fn load() -> Vec<Provider> {
-    let mut v = serde_yaml::from_str::<Doc>(RAW)
+    let mut v = crate::yaml::from_str::<Doc>(RAW)
         .map(|d| d.providers)
         .unwrap_or_default();
     v.sort_by(|a, b| a.category.cmp(&b.category).then(a.name.cmp(&b.name)));
@@ -45,7 +45,7 @@ pub fn load() -> Vec<Provider> {
 
 /// The date the register was last reviewed.
 pub fn updated() -> String {
-    serde_yaml::from_str::<Doc>(RAW)
+    crate::yaml::from_str::<Doc>(RAW)
         .map(|d| d.updated)
         .unwrap_or_default()
 }

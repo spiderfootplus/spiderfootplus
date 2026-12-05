@@ -41,6 +41,10 @@ Scans go to one database, so every folder sees the same scan list:
 database: /path/to/spiderfootplus.db   # optional; :memory: for throwaway runs
 max_concurrency: 64             # module handlers running at once, across all modules
 module_concurrency: 8           # handlers one module may run at once (1 = one at a time)
+handler_timeout_secs: 1800      # longest one module may work on one event; 0 = no limit
+max_scan_secs: 0                # longest a scan may run; 0 = no limit (scan --max-time sets it)
+queue_memory_mb: 256            # event data waiting for modules kept in memory; the rest waits on disk
+retention_days: 0               # serve: delete scans older than this many days; 0 = keep everything
 http_timeout_secs: 20
 per_host_limit: 4               # HTTP requests in flight to one host, across all modules
 http_retries: 2                 # retries after a 429 or 503 (honours Retry-After)
@@ -64,6 +68,11 @@ scope:
   only: []
 ```
 
+`retention_days` applies to `spiderfootplus serve`: every six hours it deletes
+scans older than that, always keeping the newest scan of each target and any
+scan that has not ended. From the command line, `spiderfootplus prune
+--older-than 90d` does the same once and also shrinks the database file.
+
 ## Environment variables
 
 Every value can come from the environment — useful for CI and containers:
@@ -74,6 +83,9 @@ Every value can come from the environment — useful for CI and containers:
 | `SPIDERFOOTPLUS_PROXY` | proxy URL |
 | `SPIDERFOOTPLUS_MAX_CONCURRENCY` | concurrency |
 | `SPIDERFOOTPLUS_MODULE_CONCURRENCY` | handlers per module |
+| `SPIDERFOOTPLUS_HANDLER_TIMEOUT` | longest one module may work on one event, in seconds |
+| `SPIDERFOOTPLUS_MAX_TIME` | longest a scan may run, in seconds |
+| `SPIDERFOOTPLUS_RETENTION_DAYS` | days `serve` keeps a scan; 0 keeps everything |
 | `SPIDERFOOTPLUS_LEGACY_MODULES` | legacy module directory |
 | `SPIDERFOOTPLUS_API_KEY_<MODULE>` | an API key, e.g. `SPIDERFOOTPLUS_API_KEY_SHODAN` |
 | `SPIDERFOOTPLUS_CONFIG` | config file path |

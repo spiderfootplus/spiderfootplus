@@ -9,39 +9,37 @@
 
 use crate::module_meta;
 use async_trait::async_trait;
+use ipnet::IpNet;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use spiderfootplus_templates::Severity;
 use std::collections::HashSet;
-use std::net::Ipv4Addr;
+use std::net::IpAddr;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
 
-/// A parsed IPv4 CIDR block, for netblock membership tests.
-#[derive(Clone, Copy)]
-struct Cidr {
-    base: u32,
-    mask: u32,
+/// Parse `1.2.3.0/24` or `2001:db8::/32` into a netblock, for membership
+/// tests. A block written with host bits set is read as the block it is in.
+fn parse_cidr(s: &str) -> Option<IpNet> {
+    s.trim().parse::<IpNet>().ok().map(|net| net.trunc())
 }
 
-/// Parse `1.2.3.0/24` into a CIDR. IPv6 blocks are ignored (returns None).
-fn parse_cidr(s: &str) -> Option<Cidr> {
-    let s = s.trim();
-    let (ip, prefix) = s.split_once('/')?;
-    let addr: Ipv4Addr = ip.trim().parse().ok()?;
-    let p: u32 = prefix.trim().parse().ok()?;
-    if p > 32 {
-        return None;
-    }
-    let mask = if p == 0 { 0 } else { u32::MAX << (32 - p) };
-    Some(Cidr {
-        base: u32::from(addr) & mask,
-        mask,
+/// The netblocks a feed lists: one per line, `;` or `#` starting a comment.
+fn netblocks(body: &str) -> Vec<IpNet> {
+    body.lines()
+        .filter(|l| !l.trim_start().starts_with(['#', ';']))
+        .filter_map(|l| parse_cidr(l.split(';').next().unwrap_or(l)))
+        .collect()
+}
+
+/// An address as feeds and events write it. An IPv4 address written as IPv6
+/// (`::ffff:1.2.3.4`) is the IPv4 address.
+fn parse_ip(s: &str) -> Option<IpAddr> {
+    let ip = s.trim().parse::<IpAddr>().ok()?;
+    Some(match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        v4 => v4,
     })
-}
-
-fn ip_in_cidr(ip: Ipv4Addr, c: &Cidr) -> bool {
-    (u32::from(ip) & c.mask) == c.base
 }
 
 /// Fetch a feed body (first `maxbytes`), or None if the URL is empty/unset or the
@@ -82,8 +80,8 @@ fn host_of(line: &str) -> Option<String> {
 struct Feeds {
     malware_hosts: HashSet<String>,
     phishing_hosts: HashSet<String>,
-    malware_ips: HashSet<Ipv4Addr>,
-    spam_netblocks: Vec<Cidr>,
+    malware_ips: HashSet<IpAddr>,
+    spam_netblocks: Vec<IpNet>,
 }
 
 pub struct Reputation {
@@ -105,13 +103,14 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         categories: ["Reputation Systems"],
         use_cases: [UseCase::Footprint, UseCase::Investigate, UseCase::Passive],
         flags: ["slow"],
-        watched: ["DOMAIN_NAME", "INTERNET_NAME", "IP_ADDRESS"],
+        watched: ["DOMAIN_NAME", "INTERNET_NAME", "IP_ADDRESS", "IPV6_ADDRESS"],
         produced: ["MALICIOUS_INTERNET_NAME", "MALICIOUS_IPADDR", "BLACKLISTED_IPADDR", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM"],
         options: [
             ("malware_feed", "https://urlhaus.abuse.ch/downloads/text_online/", "Feed of known-malware URLs (hosts are extracted)"),
             ("phishing_feed", "https://openphish.com/feed.txt", "Feed of known-phishing URLs (hosts are extracted)"),
             ("malware_ip_feed", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "Feed of known-malware IP addresses"),
             ("spam_netblock_feed", "https://www.spamhaus.org/drop/drop.txt", "Feed of spam / hijacked netblocks (CIDR)"),
+            ("spam_netblock_feed_v6", "https://www.spamhaus.org/drop/dropv6.txt", "Feed of spam / hijacked IPv6 netblocks (CIDR)"),
             ("maxbytes", "16777216", "Maximum bytes to read from any one feed")
         ],
         source: "Public threat-intelligence feeds"
@@ -135,15 +134,13 @@ impl Reputation {
                     f.malware_ips = body
                         .lines()
                         .filter(|l| !l.trim_start().starts_with('#'))
-                        .filter_map(|l| l.trim().parse::<Ipv4Addr>().ok())
+                        .filter_map(parse_ip)
                         .collect();
                 }
-                if let Some(body) = fetch_feed(ctx, ctx.opt("spam_netblock_feed"), maxbytes).await {
-                    f.spam_netblocks = body
-                        .lines()
-                        .filter(|l| !l.trim_start().starts_with(['#', ';']))
-                        .filter_map(|l| parse_cidr(l.split(';').next().unwrap_or(l)))
-                        .collect();
+                for feed in ["spam_netblock_feed", "spam_netblock_feed_v6"] {
+                    if let Some(body) = fetch_feed(ctx, ctx.opt(feed), maxbytes).await {
+                        f.spam_netblocks.extend(netblocks(&body));
+                    }
                 }
                 f
             })
@@ -174,8 +171,8 @@ impl Module for Reputation {
         let feeds = self.load(ctx).await;
         let val = event.data.trim().to_ascii_lowercase();
 
-        if event.event_type == "IP_ADDRESS" {
-            let Ok(ip) = val.parse::<Ipv4Addr>() else {
+        if matches!(event.event_type.as_str(), "IP_ADDRESS" | "IPV6_ADDRESS") {
+            let Some(ip) = parse_ip(&val) else {
                 return Ok(());
             };
             if feeds.malware_ips.contains(&ip) {
@@ -188,7 +185,7 @@ impl Module for Reputation {
                 )
                 .await;
             }
-            if feeds.spam_netblocks.iter().any(|c| ip_in_cidr(ip, c)) {
+            if feeds.spam_netblocks.iter().any(|net| net.contains(&ip)) {
                 self.finding(
                     "BLACKLISTED_IPADDR",
                     format!("{ip} falls in a listed spam / hijacked netblock"),
@@ -236,13 +233,41 @@ mod tests {
 
     #[test]
     fn cidr_parse_and_match() {
+        let ip = |s: &str| parse_ip(s).unwrap();
         let c = parse_cidr("192.168.1.0/24").unwrap();
-        assert!(ip_in_cidr("192.168.1.55".parse().unwrap(), &c));
-        assert!(!ip_in_cidr("192.168.2.1".parse().unwrap(), &c));
+        assert!(c.contains(&ip("192.168.1.55")));
+        assert!(!c.contains(&ip("192.168.2.1")));
         let c2 = parse_cidr("10.0.0.0/8").unwrap();
-        assert!(ip_in_cidr("10.255.3.9".parse().unwrap(), &c2));
-        assert!(parse_cidr("2001:db8::/32").is_none()); // IPv6 ignored
+        assert!(c2.contains(&ip("10.255.3.9")));
+        // Host bits set: the block the address is in.
+        assert!(parse_cidr("10.9.9.9/8").unwrap().contains(&ip("10.1.2.3")));
         assert!(parse_cidr("nonsense").is_none());
+        assert!(parse_cidr("10.0.0.0/33").is_none());
+        assert!(parse_cidr("10.0.0.0").is_none());
+    }
+
+    #[test]
+    fn ipv6_netblocks_and_addresses() {
+        let ip = |s: &str| parse_ip(s).unwrap();
+        let c = parse_cidr("2001:db8:40::/44").unwrap();
+        assert!(c.contains(&ip("2001:db8:4f::1")));
+        assert!(!c.contains(&ip("2001:db8:50::1")));
+        // A block of one family never holds an address of the other.
+        assert!(!c.contains(&ip("192.168.1.55")));
+        assert!(!parse_cidr("0.0.0.0/0")
+            .unwrap()
+            .contains(&ip("2001:db8::1")));
+        // An IPv4 address written as IPv6 is looked up as IPv4.
+        assert_eq!(ip("::ffff:192.0.2.9"), ip("192.0.2.9"));
+        assert_eq!(ip(" 2001:DB8::9 "), ip("2001:db8::9"));
+        assert!(parse_ip("192.0.2.9:80").is_none());
+
+        // Both Spamhaus formats: `block ; SBLnnn`, comments with `;`.
+        let feed = "; Spamhaus DROPv6\n2001:db8:40::/44 ; SBL1\n# note\n\n192.0.2.0/24 ; SBL2\nnot a block\n";
+        let blocks = netblocks(feed);
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks.iter().any(|n| n.contains(&ip("2001:db8:41::7"))));
+        assert!(blocks.iter().any(|n| n.contains(&ip("192.0.2.200"))));
     }
 
     #[test]

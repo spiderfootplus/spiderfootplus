@@ -13,11 +13,11 @@
 //! public resolvers, never a packet to the target. It reports intel, not findings, so
 //! an empty answer (the usual case for an IP with no PTR) is simply silence.
 
+use crate::dns::{Dns, Setup};
 use crate::module_meta;
+use crate::net::is_public;
 use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
-use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig, ResolverOpts};
-use hickory_resolver::TokioAsyncResolver;
 use ipnet::IpNet;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
@@ -37,31 +37,6 @@ fn looks_like_host(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
-/// RFC1918 / loopback / link-local / multicast etc. — never swept or queried.
-fn is_public(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.is_multicast()
-                || v4.octets()[0] == 0
-                || (v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1])) // CGNAT 100.64/10
-                || (v4.octets()[0] == 169 && v4.octets()[1] == 254))
-        }
-        IpAddr::V6(v6) => {
-            !(v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (v6.segments()[0] & 0xffc0) == 0xfe80 // link-local
-                || (v6.segments()[0] & 0xfe00) == 0xfc00) // unique-local
-        }
-    }
-}
-
 /// Count of usable addresses in an IPv4 netblock, saturating for huge blocks.
 fn ipv4_host_count(prefix_len: u8) -> u64 {
     match 32u32.checked_sub(prefix_len as u32) {
@@ -71,7 +46,7 @@ fn ipv4_host_count(prefix_len: u8) -> u64 {
 }
 
 pub struct PtrSweep {
-    resolver: Arc<OnceCell<TokioAsyncResolver>>,
+    resolver: Arc<OnceCell<Dns>>,
     servers: Vec<IpAddr>,
 }
 
@@ -108,16 +83,15 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
 });
 
 impl PtrSweep {
-    async fn resolver(&self) -> &TokioAsyncResolver {
+    async fn resolver(&self) -> &Dns {
         self.resolver
             .get_or_init(|| async {
-                let group = NameServerConfigGroup::from_ips_clear(&self.servers, 53, true);
-                let cfg = ResolverConfig::from_parts(None, vec![], group);
-                let mut opts = ResolverOpts::default();
-                opts.timeout = std::time::Duration::from_secs(3);
-                opts.attempts = 1;
-                opts.cache_size = 8192;
-                TokioAsyncResolver::tokio(cfg, opts)
+                Dns::new(
+                    Setup::new(self.servers.clone())
+                        .timeout(std::time::Duration::from_secs(3))
+                        .attempts(1)
+                        .cache_size(8192),
+                )
             })
             .await
     }
@@ -125,10 +99,10 @@ impl PtrSweep {
     /// PTR names for one IP. Any error (including "no PTR") yields an empty list —
     /// this module reports intel, so a missing record is just silence.
     async fn ptr(&self, ip: IpAddr) -> Vec<String> {
-        match self.resolver().await.reverse_lookup(ip).await {
+        match self.resolver().await.names_of(ip).await {
             Ok(r) => r
                 .iter()
-                .map(|n| n.to_string().trim_end_matches('.').to_lowercase())
+                .map(|n| n.trim_end_matches('.').to_lowercase())
                 .filter(|h| looks_like_host(h))
                 .collect(),
             Err(_) => Vec::new(),

@@ -1,0 +1,53 @@
+{
+ "passive_dns": [
+  {
+   "address": "93.184.216.34",
+   "first": "2021-03-04T05:06:07",
+   "last": "2026-11-29T18:00:00",
+   "hostname": "www.example.com",
+   "record_type": "A",
+   "indicator_link": "/indicator/hostname/www.example.com",
+   "flag_url": "assets/images/flags/us.png",
+   "flag_title": "United States",
+   "asset_type": "hostname",
+   "asn": "AS15133 edgecast inc."
+  },
+  {
+   "address": "2606:2800:220:1:248:1893:25c8:1946",
+   "first": "2022-01-01T00:00:00",
+   "last": "2026-11-29T18:00:00",
+   "hostname": "www.example.com",
+   "record_type": "AAAA",
+   "indicator_link": "/indicator/hostname/www.example.com",
+   "flag_url": "assets/images/flags/us.png",
+   "flag_title": "United States",
+   "asset_type": "hostname",
+   "asn": "AS15133 edgecast inc."
+  },
+  {
+   "address": "192.88.99.1",
+   "first": "2019-06-01T00:00:00",
+   "last": "2020-02-11T00:00:00",
+   "hostname": "staging.example.com",
+   "record_type": "A",
+   "indicator_link": "/indicator/hostname/staging.example.com",
+   "flag_url": "",
+   "flag_title": "",
+   "asset_type": "hostname",
+   "asn": null
+  },
+  {
+   "address": "example.com",
+   "first": "2024-05-05T00:00:00",
+   "last": "2026-10-01T00:00:00",
+   "hostname": "example.com.cdn.other.test",
+   "record_type": "CNAME",
+   "indicator_link": "/indicator/hostname/example.com.cdn.other.test",
+   "flag_url": "",
+   "flag_title": "",
+   "asset_type": "hostname",
+   "asn": null
+  }
+ ],
+ "count": 4
+}

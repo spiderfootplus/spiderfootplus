@@ -10,6 +10,7 @@
 //! options, so Azure or others can be pointed in without a code change.
 
 use crate::module_meta;
+use crate::net::is_public;
 use async_trait::async_trait;
 use ipnet::IpNet;
 use once_cell::sync::Lazy;
@@ -18,22 +19,6 @@ use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::net::IpAddr;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
-
-fn is_public(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.octets()[0] == 0
-                || v4.octets()[0] >= 224)
-        }
-        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified()),
-    }
-}
 
 /// One attributed range: which provider, which region/scope, which network.
 type Range = (String, String, IpNet);

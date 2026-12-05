@@ -7,28 +7,12 @@
 //! location). Public-data only; nothing is sent to the target.
 
 use crate::module_meta;
+use crate::net::is_public;
 use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use serde_json::Value;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::net::IpAddr;
-
-/// Reserved / non-routable addresses have no meaningful public geolocation.
-fn is_public(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.octets()[0] == 0
-                || v4.octets()[0] >= 224)
-        }
-        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified()),
-    }
-}
 
 /// Build the lookup URL for an IP against the configured base.
 fn lookup_url(base: &str, ip: &str) -> String {
@@ -87,7 +71,7 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         categories: ["Real World"],
         use_cases: [UseCase::Footprint, UseCase::Investigate, UseCase::Passive],
         flags: [],
-        watched: ["IP_ADDRESS"],
+        watched: ["IP_ADDRESS", "IPV6_ADDRESS"],
         produced: ["GEOINFO", "PHYSICAL_COORDINATES"],
         options: [
             ("api_base", "https://ipwho.is", "Geolocation API base URL (a free, no-key provider by default)"),

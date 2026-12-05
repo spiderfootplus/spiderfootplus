@@ -30,6 +30,9 @@ const MAX_RETRY_WAIT: Duration = Duration::from_secs(30);
 #[derive(Clone)]
 pub struct HttpClient {
     inner: reqwest::Client,
+    /// The same client, except that it hands back a redirect instead of
+    /// following it.
+    no_redirect: reqwest::Client,
     per_host: Arc<DashMap<String, Arc<Semaphore>>>,
     per_host_limit: usize,
     retries: u32,
@@ -110,20 +113,24 @@ impl HttpClient {
                 refused,
             })
         });
-        let mut b = reqwest::Client::builder()
-            .user_agent(cfg.user_agent.clone())
-            .timeout(Duration::from_secs(cfg.http_timeout_secs))
-            .connect_timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::limited(5))
-            .danger_accept_invalid_certs(true);
-        if let Some(p) = &cfg.proxy {
-            b = b.proxy(reqwest::Proxy::all(p)?);
-        }
-        if let Some(g) = &guard {
-            b = b.dns_resolver(Arc::new(ScopedResolver(g.clone())));
-        }
+        let build = |redirects: reqwest::redirect::Policy| -> anyhow::Result<reqwest::Client> {
+            let mut b = reqwest::Client::builder()
+                .user_agent(cfg.user_agent.clone())
+                .timeout(Duration::from_secs(cfg.http_timeout_secs))
+                .connect_timeout(Duration::from_secs(10))
+                .redirect(redirects)
+                .danger_accept_invalid_certs(true);
+            if let Some(p) = &cfg.proxy {
+                b = b.proxy(reqwest::Proxy::all(p)?);
+            }
+            if let Some(g) = &guard {
+                b = b.dns_resolver(Arc::new(ScopedResolver(g.clone())));
+            }
+            Ok(b.build()?)
+        };
         Ok(Self {
-            inner: b.build()?,
+            inner: build(reqwest::redirect::Policy::limited(5))?,
+            no_redirect: build(reqwest::redirect::Policy::none())?,
             per_host: Arc::new(DashMap::new()),
             per_host_limit: cfg.per_host_limit.max(1),
             retries: cfg.http_retries,
@@ -165,6 +172,14 @@ impl HttpClient {
         &self,
         req: reqwest::Request,
     ) -> anyhow::Result<(reqwest::Response, Option<OwnedSemaphorePermit>)> {
+        self.execute_on(&self.inner, req).await
+    }
+
+    async fn execute_on(
+        &self,
+        client: &reqwest::Client,
+        req: reqwest::Request,
+    ) -> anyhow::Result<(reqwest::Response, Option<OwnedSemaphorePermit>)> {
         let mut attempt = 0u32;
         let mut req = req;
         loop {
@@ -175,14 +190,17 @@ impl HttpClient {
                 None
             };
             let permit = self.permit(req.url()).await;
-            let resp = self.inner.execute(req).await?;
+            let resp = client.execute(req).await?;
             let status = resp.status().as_u16();
             let Some(next) = again.filter(|_| status == 429 || status == 503) else {
                 return Ok((resp, permit));
             };
             drop(permit);
             let wait = retry_after(&resp).unwrap_or_else(|| backoff(attempt));
-            tracing::debug!(url = %next.url(), status, ?wait, "retrying");
+            // Without the query string: some services take an API key there.
+            let mut shown = next.url().clone();
+            shown.set_query(None);
+            tracing::debug!(url = %shown, status, ?wait, "retrying");
             drop(resp);
             tokio::time::sleep(wait).await;
             attempt += 1;
@@ -243,6 +261,14 @@ impl HttpClient {
     /// limit and retry rules as `get`.
     pub async fn send(&self, req: reqwest::RequestBuilder) -> anyhow::Result<Response> {
         let (r, _permit) = self.execute(req.build()?).await?;
+        self.to_response(r).await
+    }
+
+    /// Like [`HttpClient::send`], but a redirect is returned as the answer
+    /// (its status and `Location` header) instead of being followed. The
+    /// proxy, scope and host limit apply as usual.
+    pub async fn send_no_redirect(&self, req: reqwest::RequestBuilder) -> anyhow::Result<Response> {
+        let (r, _permit) = self.execute_on(&self.no_redirect, req.build()?).await?;
         self.to_response(r).await
     }
 

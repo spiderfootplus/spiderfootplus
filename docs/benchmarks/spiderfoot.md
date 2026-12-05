@@ -26,8 +26,10 @@ python sf.py -s spiderfootplus.com -u passive -o json > spiderfoot.json
 spiderfootplus scan spiderfootplus.com -p passive -o json > spiderfootplus.json
 
 # Compare
-python -I scripts/benchmark/compare-spiderfoot.py spiderfoot.json spiderfootplus.json spiderfootplus.com
+python -I scripts/benchmark/bench.py compare spiderfoot.json spiderfootplus.json spiderfootplus.com
 ```
+
+[Run it yourself](#run-it-yourself) does all three for a list of targets.
 
 ## Results
 
@@ -87,6 +89,50 @@ above is the run after the fix.
 - **Not measured.** Memory, CPU, and the footprint use case. Footprint
   contacts the target's servers, which needs a target you own outright,
   not one behind a shared CDN.
+
+## Run it yourself
+
+`scripts/benchmark/bench.py` runs the comparison on a list of targets and
+writes the tables. It needs Python 3.9 or later and nothing else.
+
+```sh
+# Spiderfootplus alone: time, hosts, addresses and module errors per target
+python -I scripts/benchmark/bench.py run example.com example.org --out bench-out
+
+# Next to SpiderFoot: point it at a SpiderFoot source folder, and at the
+# Python that has SpiderFoot's requirements installed
+python -I scripts/benchmark/bench.py run -f targets.txt --out bench-out     --spiderfoot ../spiderfoot --spiderfoot-python ../spiderfoot/venv/bin/python
+```
+
+For each target it runs Spiderfootplus, then SpiderFoot, one after the
+other, and keeps each tool's output and log in `bench-out/<target>/`. At the
+end it writes `bench-out/results.md` (the tables, as on this page) and
+`bench-out/results.json` (the same numbers, with the hostnames and addresses
+only one tool found).
+
+| option | meaning |
+| --- | --- |
+| `-f FILE` | targets from a file, one per line, `#` for comments |
+| `--bin PATH` | the Spiderfootplus binary, when it is not on `PATH` |
+| `--profile NAME` | Spiderfootplus profile; `passive` unless you say otherwise |
+| `--use-case NAME` | SpiderFoot use case; `passive` unless you say otherwise |
+| `--timeout SECONDS` | stop a tool that runs longer; the row says it was stopped |
+| `--resume` | skip targets the folder already has a run for |
+
+`bench.py report bench-out` rebuilds the tables from the folder without
+scanning again.
+
+What to know before you quote a result:
+
+- The scans go into a database of their own (`bench-out/benchmark.db`), so a
+  run neither reads nor adds to the scans already on your machine.
+- API keys you have stored are used. The setup table says how many, so a run
+  with keys is not mistaken for one without.
+- The passive profile sends nothing to the targets' own servers. Any other
+  profile or use case does: use those only on targets you own.
+- "Addresses" counts every address a tool reported, and "About other sites"
+  counts its affiliate and co-hosted events. On a target behind a shared CDN
+  both numbers are mostly about the CDN.
 
 Rerun it on targets you are authorised to assess. Pull requests with more
 results are welcome.

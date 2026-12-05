@@ -1,0 +1,77 @@
+{
+ "ip_str": "192.88.99.1",
+ "ip": 3227017985,
+ "org": "Example Hosting",
+ "isp": "Example Hosting",
+ "asn": "AS64500",
+ "os": "Ubuntu",
+ "country_code": "NL",
+ "city": "Amsterdam",
+ "last_update": "2026-12-01T10:00:00.000000",
+ "ports": [
+  22,
+  80,
+  161,
+  8443
+ ],
+ "hostnames": [
+  "web1.example.com",
+  "192-88-99-1.hosting.test"
+ ],
+ "domains": [
+  "example.com",
+  "hosting.test"
+ ],
+ "tags": [
+  "self-signed"
+ ],
+ "vulns": [
+  "CVE-2021-23017",
+  "CVE-2019-9511"
+ ],
+ "data": [
+  {
+   "port": 22,
+   "transport": "tcp",
+   "product": "OpenSSH",
+   "version": "8.2p1 Ubuntu 4ubuntu0.5",
+   "data": "SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.5",
+   "timestamp": "2026-12-01T10:00:00.000000"
+  },
+  {
+   "port": 80,
+   "transport": "tcp",
+   "product": "nginx",
+   "version": "1.18.0",
+   "data": "HTTP/1.1 200 OK",
+   "timestamp": "2026-11-30T22:10:00.000000",
+   "vulns": {
+    "CVE-2021-23017": {
+     "cvss": 9.8,
+     "verified": false,
+     "summary": "A security issue in nginx resolver was identified.",
+     "references": []
+    },
+    "CVE-2021-3618": {
+     "cvss": 7.4,
+     "verified": true,
+     "summary": "ALPACA is an application layer protocol content confusion attack.",
+     "references": []
+    },
+    "CVE-2023-44487": {
+     "cvss": 3.1,
+     "verified": false,
+     "summary": "Example low-scored entry.",
+     "references": []
+    }
+   }
+  },
+  {
+   "port": 161,
+   "transport": "udp",
+   "product": "net-snmp",
+   "data": "SNMP",
+   "timestamp": "2026-11-29T03:00:00.000000"
+  }
+ ]
+}

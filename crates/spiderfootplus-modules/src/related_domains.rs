@@ -10,9 +10,11 @@
 //! is larger than `max_shared` is treated as shared/CDN and skipped; only addresses
 //! with a small, plausibly-dedicated set are expanded. Fully passive — a public
 //! reverse-IP dataset, never a request to the target. Keyless (the source URL is an
-//! option so a keyed provider can be pointed in without a code change).
+//! option so a keyed provider can be pointed in without a code change). IPv4 only:
+//! the reverse-IP source refuses an IPv6 address.
 
 use crate::module_meta;
+use crate::net::is_public;
 use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
@@ -40,21 +42,6 @@ pub fn parse_reverse_ip(body: &str) -> Vec<String> {
     out.sort();
     out.dedup();
     out
-}
-
-fn is_public(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.is_multicast())
-        }
-        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast()),
-    }
 }
 
 #[derive(Default)]

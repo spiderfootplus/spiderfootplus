@@ -9,8 +9,8 @@ use std::net::IpAddr;
 const RANGES_YAML: &str = include_str!("../fingerprints/cdn_ranges.yaml");
 
 static RANGES: Lazy<Vec<(String, IpNet)>> = Lazy::new(|| {
-    let raw: BTreeMap<String, Vec<String>> =
-        serde_yaml::from_str(RANGES_YAML).expect("fingerprints/cdn_ranges.yaml is valid");
+    let raw: BTreeMap<String, Vec<String>> = spiderfootplus_core::yaml::from_str(RANGES_YAML)
+        .expect("fingerprints/cdn_ranges.yaml is valid");
     raw.into_iter()
         .flat_map(|(provider, nets)| {
             nets.into_iter().map(move |n| {

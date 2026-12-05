@@ -272,6 +272,11 @@ kbd {
 .scanitem .m .grow {
   flex: 1;
 }
+.scans-more {
+  width: 100%;
+  justify-content: center;
+  margin-top: 6px;
+}
 .side-foot {
   border-top: 1px solid var(--line);
   padding: 8px;

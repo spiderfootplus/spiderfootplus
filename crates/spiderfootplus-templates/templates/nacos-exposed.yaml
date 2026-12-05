@@ -9,6 +9,7 @@ info:
   tags: [exposure, nacos, microservices, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/nacos/v1/console/server/state"]
     matchers-condition: and
     matchers:

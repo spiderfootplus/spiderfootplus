@@ -6,6 +6,7 @@ info:
   tags: [exposure, ide]
 http:
   - method: GET
+    redirects: true
     path: ["/.idea/workspace.xml", "/.idea/modules.xml"]
     stop-at-first-match: true
     matchers-condition: and

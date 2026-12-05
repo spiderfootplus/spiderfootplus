@@ -5,6 +5,7 @@ info:
   tags: [exposure, docker]
 http:
   - method: GET
+    redirects: true
     path: ["/Dockerfile", "/docker-compose.yml", "/docker-compose.yaml"]
     stop-at-first-match: true
     matchers-condition: and

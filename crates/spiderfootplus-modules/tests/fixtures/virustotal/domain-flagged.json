@@ -1,0 +1,20 @@
+{
+ "data": {
+  "id": "old-portal.example.com",
+  "type": "domain",
+  "links": {
+   "self": "https://www.virustotal.com/api/v3/domains/old-portal.example.com"
+  },
+  "attributes": {
+   "last_analysis_stats": {
+    "harmless": 58,
+    "malicious": 11,
+    "suspicious": 2,
+    "undetected": 22,
+    "timeout": 0
+   },
+   "reputation": -34,
+   "tld": "com"
+  }
+ }
+}

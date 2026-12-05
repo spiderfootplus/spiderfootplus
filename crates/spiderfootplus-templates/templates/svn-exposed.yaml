@@ -5,6 +5,7 @@ info:
   tags: [exposure, svn]
 http:
   - method: GET
+    redirects: true
     path: ["/.svn/entries", "/.svn/wc.db"]
     stop-at-first-match: true
     matchers-condition: and

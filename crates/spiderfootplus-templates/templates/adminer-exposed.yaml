@@ -5,13 +5,16 @@ info:
   tags: [exposure, database]
 http:
   - method: GET
+    redirects: true
     path: ["/adminer.php", "/adminer/", "/phpmyadmin/", "/dbadmin/", "/myadmin/"]
     stop-at-first-match: true
     matchers-condition: and
     matchers:
       - type: status
         status: [200]
+      # Markup of the login pages themselves: a page that only repeats the
+      # requested path ("/adminer.php was not found") must not match.
       - type: word
         part: body
-        words: ["Adminer", "phpMyAdmin"]
+        words: ["Login - Adminer", "adminer.org", "pma_username", "<title>phpMyAdmin"]
         case_insensitive: true

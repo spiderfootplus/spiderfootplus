@@ -1,0 +1,102 @@
+{
+ "data": {
+  "domain": "example.com",
+  "disposable": false,
+  "webmail": false,
+  "accept_all": false,
+  "pattern": "{first}.{last}",
+  "organization": "Example Inc",
+  "emails": [
+   {
+    "value": "jane.doe@example.com",
+    "type": "personal",
+    "confidence": 94,
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "position": "Chief Technology Officer",
+    "seniority": null,
+    "department": null,
+    "linkedin": null,
+    "twitter": null,
+    "phone_number": null,
+    "verification": {
+     "date": null,
+     "status": null
+    },
+    "sources": [
+     {
+      "domain": "example.com",
+      "uri": "https://www.example.com/about",
+      "extracted_on": "2026-05-01",
+      "last_seen_on": "2026-11-01",
+      "still_on_page": true
+     }
+    ]
+   },
+   {
+    "value": "support@example.com",
+    "type": "generic",
+    "confidence": 90,
+    "first_name": null,
+    "last_name": null,
+    "position": null,
+    "seniority": null,
+    "department": null,
+    "linkedin": null,
+    "twitter": null,
+    "phone_number": null,
+    "verification": {
+     "date": null,
+     "status": null
+    },
+    "sources": [
+     {
+      "domain": "example.com",
+      "uri": "https://www.example.com/about",
+      "extracted_on": "2026-05-01",
+      "last_seen_on": "2026-11-01",
+      "still_on_page": true
+     }
+    ]
+   },
+   {
+    "value": "sam@example.com",
+    "type": "personal",
+    "confidence": 90,
+    "first_name": "Sam",
+    "last_name": null,
+    "position": null,
+    "seniority": null,
+    "department": null,
+    "linkedin": null,
+    "twitter": null,
+    "phone_number": null,
+    "verification": {
+     "date": null,
+     "status": null
+    },
+    "sources": [
+     {
+      "domain": "example.com",
+      "uri": "https://www.example.com/about",
+      "extracted_on": "2026-05-01",
+      "last_seen_on": "2026-11-01",
+      "still_on_page": true
+     }
+    ]
+   }
+  ]
+ },
+ "meta": {
+  "results": 5,
+  "limit": 3,
+  "offset": 0,
+  "params": {
+   "domain": "example.com",
+   "company": null,
+   "type": null,
+   "seniority": null,
+   "department": null
+  }
+ }
+}

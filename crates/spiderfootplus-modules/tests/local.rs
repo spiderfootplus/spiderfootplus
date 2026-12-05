@@ -380,6 +380,266 @@ async fn no_records_case(exists: bool) {
     }
 }
 
+/// The answer to one DNS query: the record data `zone` gives for (name,
+/// type); no data is NOERROR with no answers.
+fn dns_answer(query: &[u8], zone: fn(&str, u16) -> Vec<Vec<u8>>) -> Option<Vec<u8>> {
+    let n = query.len();
+    if n < 17 {
+        return None;
+    }
+    // The question: labels, a zero byte, type and class.
+    let mut i = 12;
+    let mut labels = Vec::new();
+    while i < n && query[i] != 0 {
+        let len = query[i] as usize;
+        if i + 1 + len > n {
+            return None;
+        }
+        labels.push(String::from_utf8_lossy(&query[i + 1..i + 1 + len]).to_lowercase());
+        i += len + 1;
+    }
+    if i + 5 > n {
+        return None;
+    }
+    let qtype = u16::from_be_bytes([query[i + 1], query[i + 2]]);
+    let answers = zone(&labels.join("."), qtype);
+    let mut r = query[..i + 5].to_vec();
+    r[2] = 0x81 | (query[2] & 0x01); // QR=1, RD copied
+    r[3] = 0x80; // RA=1, RCODE=0
+    r[4..6].copy_from_slice(&[0, 1]);
+    r[6..8].copy_from_slice(&(answers.len() as u16).to_be_bytes());
+    r[8..12].fill(0);
+    for rdata in answers {
+        // Name: a pointer to the question. Class IN, TTL 60.
+        r.extend_from_slice(&[0xc0, 0x0c]);
+        r.extend_from_slice(&qtype.to_be_bytes());
+        r.extend_from_slice(&[0, 1, 0, 0, 0, 60]);
+        r.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
+        r.extend_from_slice(&rdata);
+    }
+    Some(r)
+}
+
+/// A DNS server on loopback, over UDP and TCP on one port. Over UDP an
+/// answer past 512 bytes is cut short (the TC bit, no records), as a real
+/// server does; the whole answer is there over TCP.
+async fn dns_server(zone: fn(&str, u16) -> Vec<Vec<u8>>) -> u16 {
+    // The same port number for both; taken by another program, try again.
+    let (sock, tcp) = loop {
+        let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = sock.local_addr().unwrap().port();
+        if let Ok(tcp) = TcpListener::bind(("127.0.0.1", port)).await {
+            break (sock, tcp);
+        }
+    };
+    let port = sock.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 1500];
+        loop {
+            let Ok((n, from)) = sock.recv_from(&mut buf).await else {
+                break;
+            };
+            let Some(mut r) = dns_answer(&buf[..n], zone) else {
+                continue;
+            };
+            if r.len() > 512 {
+                // Keep the header and the question; say the rest is missing.
+                let mut i = 12;
+                while r[i] != 0 {
+                    i += r[i] as usize + 1;
+                }
+                r.truncate(i + 5);
+                r[2] |= 0x02;
+                r[6..8].fill(0);
+            }
+            let _ = sock.send_to(&r, from).await;
+        }
+    });
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = tcp.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                // Each message has its length in front, two bytes.
+                loop {
+                    let mut len = [0u8; 2];
+                    if s.read_exact(&mut len).await.is_err() {
+                        break;
+                    }
+                    let mut query = vec![0u8; u16::from_be_bytes(len) as usize];
+                    if s.read_exact(&mut query).await.is_err() {
+                        break;
+                    }
+                    let Some(r) = dns_answer(&query, zone) else {
+                        break;
+                    };
+                    let mut out = (r.len() as u16).to_be_bytes().to_vec();
+                    out.extend_from_slice(&r);
+                    if s.write_all(&out).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+/// A name in DNS wire form.
+fn wire_name(name: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for label in name.split('.') {
+        out.push(label.len() as u8);
+        out.extend_from_slice(label.as_bytes());
+    }
+    out.push(0);
+    out
+}
+
+/// TXT record data: each string with its length in front.
+fn wire_txt(strings: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for s in strings {
+        out.push(s.len() as u8);
+        out.extend_from_slice(s.as_bytes());
+    }
+    out
+}
+
+fn example_zone(name: &str, qtype: u16) -> Vec<Vec<u8>> {
+    match (name, qtype) {
+        ("example.com", 15) => vec![[vec![0, 10], wire_name("mail.example.net")].concat()],
+        ("example.com", 2) => vec![wire_name("ns1.example.net"), wire_name("ns2.example.net")],
+        ("example.com", 16) => vec![
+            wire_txt(&["v=spf1 include:_spf.example.net -all"]),
+            // One record sent as two strings: they are one value.
+            wire_txt(&["site-verification=abc", "def"]),
+        ],
+        ("_dmarc.example.com", 16) => {
+            vec![wire_txt(&["v=DMARC1; p=reject; rua=mailto:d@example.com"])]
+        }
+        ("example.com", 257) => {
+            vec![[vec![0, 5], b"issue".to_vec(), b"letsencrypt.org".to_vec()].concat()]
+        }
+        ("example.com", 6) => vec![[
+            wire_name("ns1.example.net"),
+            wire_name("hostmaster.example.net"),
+            [2026u32, 7200, 3600, 1209600, 300]
+                .iter()
+                .flat_map(|n| n.to_be_bytes())
+                .collect(),
+        ]
+        .concat()],
+        _ => Vec::new(),
+    }
+}
+
+/// Each record type as the module reports it. The resolver library prints
+/// the record data, and the SPF, DMARC and provider checks read that text,
+/// so a library that prints it another way must fail here.
+#[tokio::test]
+async fn dns_records_are_reported_as_dns_writes_them() {
+    let port = dns_server(example_zone).await;
+    let m = spiderfootplus_modules::dns_records::DnsRecords::with_nameservers(
+        vec!["127.0.0.1".parse().unwrap()],
+        port,
+        Duration::from_secs(2),
+    );
+    let (c, mut rx) = ctx("dns_records", &[]).await;
+    let scan = c.scan_id;
+    let root = Event::root(scan, "example.com");
+    let ev = Event::new(scan, "DOMAIN_NAME", "example.com", "test", Some(&root));
+    m.handle(&ev, &c).await.expect("every query was answered");
+    let out: Vec<(String, String)> = drain(&mut rx)
+        .await
+        .into_iter()
+        .map(|e| (e.event_type, e.data))
+        .collect();
+    let has = |ty: &str, data: &str| out.iter().any(|(t, d)| t == ty && d == data);
+    for (ty, data) in [
+        ("DNS_MX", "10 mail.example.net."),
+        ("PROVIDER_MAIL", "mail.example.net"),
+        ("DNS_NS", "ns1.example.net."),
+        ("DNS_NS", "ns2.example.net."),
+        ("PROVIDER_DNS", "ns1.example.net"),
+        ("DNS_SPF", "v=spf1 include:_spf.example.net -all"),
+        ("DNS_TEXT", "site-verification=abcdef"),
+        ("DNS_DMARC", "v=DMARC1; p=reject; rua=mailto:d@example.com"),
+        ("DNS_CAA", "0 issue \"letsencrypt.org\""),
+    ] {
+        assert!(has(ty, data), "no {ty} `{data}` in {out:#?}");
+    }
+    assert!(
+        !out.iter()
+            .any(|(_, d)| d.starts_with("No SPF") || d.starts_with("No DMARC")),
+        "{out:#?}"
+    );
+    let raw = out
+        .iter()
+        .find(|(t, _)| t == "RAW_DNS_RECORDS")
+        .map(|(_, d)| d.as_str())
+        .unwrap_or_default();
+    assert!(
+        raw.contains("SOA ns1.example.net. hostmaster.example.net. 2026 7200 3600 1209600 300"),
+        "{raw}"
+    );
+}
+
+/// A domain with many TXT records: the answer does not fit in UDP.
+fn large_zone(name: &str, qtype: u16) -> Vec<Vec<u8>> {
+    match (name, qtype) {
+        ("example.com", 16) => {
+            let mut v = vec![wire_txt(&["v=spf1 include:_spf.example.net -all"])];
+            for i in 0..30 {
+                v.push(wire_txt(&[&format!(
+                    "site-verification-{i:02}=0123456789abcdef0123456789abcdef"
+                )]));
+            }
+            v
+        }
+        ("example.com", 2) => vec![wire_name("ns1.example.net")],
+        _ => Vec::new(),
+    }
+}
+
+/// An answer too large for UDP is fetched over TCP. Two servers are asked
+/// at once here, and both say "cut short" over UDP: the SPF record must
+/// still be found, not reported as a failed lookup or as missing.
+#[tokio::test]
+async fn a_dns_answer_too_large_for_udp_is_read_over_tcp() {
+    let port = dns_server(large_zone).await;
+    let m = spiderfootplus_modules::dns_records::DnsRecords::with_nameservers(
+        vec!["127.0.0.1".parse().unwrap(), "127.0.0.1".parse().unwrap()],
+        port,
+        Duration::from_secs(3),
+    );
+    let (c, mut rx) = ctx("dns_records", &[]).await;
+    let scan = c.scan_id;
+    let root = Event::root(scan, "example.com");
+    let ev = Event::new(scan, "DOMAIN_NAME", "example.com", "test", Some(&root));
+    m.handle(&ev, &c).await.expect("the large answer was read");
+    let out: Vec<(String, String)> = drain(&mut rx)
+        .await
+        .into_iter()
+        .map(|e| (e.event_type, e.data))
+        .collect();
+    assert!(
+        out.iter()
+            .any(|(t, d)| t == "DNS_SPF" && d == "v=spf1 include:_spf.example.net -all"),
+        "{out:#?}"
+    );
+    assert_eq!(
+        out.iter().filter(|(t, _)| t == "DNS_TEXT").count(),
+        30,
+        "{out:#?}"
+    );
+    assert!(
+        !out.iter().any(|(_, d)| d.starts_with("No SPF")),
+        "{out:#?}"
+    );
+}
+
 #[tokio::test]
 async fn definite_no_records_still_flags_missing_spf_and_dmarc() {
     no_records_case(true).await;

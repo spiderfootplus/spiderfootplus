@@ -10,6 +10,9 @@
 # database: /path/to/spiderfootplus.db
 max_concurrency: 64       # handlers running at once, across all modules
 module_concurrency: 8     # handlers one module may run at once (1 = one at a time)
+handler_timeout_secs: 1800  # longest one module may work on one event (0 = no limit)
+max_scan_secs: 0          # longest a scan may run (0 = no limit; `scan --max-time 30m`)
+retention_days: 0         # `serve` deletes scans older than this many days (0 = keep all; see `prune`)
 http_timeout_secs: 20
 per_host_limit: 4         # HTTP requests in flight to one host
 http_retries: 2           # retries after a 429 or 503

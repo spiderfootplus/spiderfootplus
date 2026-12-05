@@ -9,6 +9,7 @@ info:
   tags: [exposure, airflow, orchestration, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/health"]
     matchers-condition: and
     matchers:

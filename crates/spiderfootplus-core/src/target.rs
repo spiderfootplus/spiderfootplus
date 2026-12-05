@@ -269,9 +269,11 @@ impl Target {
                 kind: TargetKind::Bitcoin,
             });
         }
-        if DOMAIN.is_match(s) {
+        // "example.com." is the same domain, written with its root dot.
+        let name = s.strip_suffix('.').unwrap_or(s);
+        if DOMAIN.is_match(name) {
             return Some(Target {
-                value: s.trim_end_matches('.').to_lowercase(),
+                value: name.to_lowercase(),
                 kind: TargetKind::Domain,
             });
         }

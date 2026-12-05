@@ -10,6 +10,7 @@ info:
   tags: [exposure, wordpress, enumeration]
 http:
   - method: GET
+    redirects: true
     path: ["/wp-json/wp/v2/users", "/?rest_route=/wp/v2/users"]
     matchers-condition: and
     matchers:

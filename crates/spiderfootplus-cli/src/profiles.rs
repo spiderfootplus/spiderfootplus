@@ -99,7 +99,7 @@ pub fn builtins() -> Vec<Profile> {
         },
         Profile {
             name: "passive".into(),
-            about: "Sends nothing to the target's own servers: certificate logs, public DNS, registration data and web archives".into(),
+            about: "Sends nothing to the target's own servers: certificate logs, public DNS, registration data, web archives and the data sources you have keys for".into(),
             modules: list(&[
                 "dns_resolve",
                 "crtsh",
@@ -116,6 +116,17 @@ pub fn builtins() -> Vec<Profile> {
                 "asn_map",
                 "cloud_ranges",
                 "passive_dns",
+                // Third-party sources; all but urlscan skip themselves without your key.
+                "urlscan",
+                "shodan",
+                "virustotal",
+                "securitytrails",
+                "alienvault",
+                "abuseipdb",
+                "hunter",
+                "projectdiscovery",
+                "leakix",
+                "fullhunt",
             ]),
             ..Default::default()
         },
@@ -156,8 +167,8 @@ pub fn load_custom() -> anyhow::Result<Vec<Profile>> {
     }
     let body =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let map: BTreeMap<String, Profile> = serde_yaml::from_str(&body)
-        .with_context(|| format!("{} is not valid profile YAML", path.display()))?;
+    let map: BTreeMap<String, Profile> = spiderfootplus_core::yaml::from_str(&body)
+        .map_err(|e| anyhow::anyhow!("{} is not valid profile YAML: {e}", path.display()))?;
     Ok(map
         .into_iter()
         .map(|(name, mut p)| {
@@ -173,8 +184,8 @@ fn save_custom(all: &[Profile]) -> anyhow::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
     }
     let map: BTreeMap<&str, &Profile> = all.iter().map(|p| (p.name.as_str(), p)).collect();
-    std::fs::write(&path, serde_yaml::to_string(&map)?)
-        .with_context(|| format!("writing {}", path.display()))?;
+    let text = spiderfootplus_core::yaml::to_string(&map).map_err(anyhow::Error::msg)?;
+    std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
     Ok(path)
 }
 

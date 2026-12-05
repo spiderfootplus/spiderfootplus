@@ -308,9 +308,9 @@ async fn asset(Path(file): Path<String>) -> Response {
 /// The API contract, served as JSON (source: static/openapi.yaml).
 async fn openapi() -> Response {
     static SPEC: &str = include_str!("../static/openapi.yaml");
-    match serde_yaml::from_str::<serde_json::Value>(SPEC) {
+    match spiderfootplus_core::yaml::from_str::<serde_json::Value>(SPEC) {
         Ok(v) => Json(v).into_response(),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
@@ -548,7 +548,7 @@ async fn create_scan(State(st): State<AppState>, Json(req): Json<NewScan>) -> Re
                 .scanner
                 .registry
                 .for_use_case(spiderfootplus_core::UseCase::Investigate),
-            "all" => st.scanner.registry.names().cloned().collect(),
+            "all" => st.scanner.registry.default_names(),
             _ => st
                 .scanner
                 .registry
@@ -574,9 +574,37 @@ async fn create_scan(State(st): State<AppState>, Json(req): Json<NewScan>) -> Re
     }
 }
 
-async fn list_scans(State(st): State<AppState>) -> Response {
-    match st.scanner.store.list_scans().await {
-        Ok(v) => Json(v).into_response(),
+#[derive(Deserialize)]
+struct ScanListQuery {
+    /// Page size; every scan when left out.
+    limit: Option<i64>,
+    #[serde(default)]
+    offset: i64,
+}
+
+/// Scans, newest first. `X-Total-Count` carries how many there are in all,
+/// so a client that pages knows when it has them.
+async fn list_scans(State(st): State<AppState>, Query(q): Query<ScanListQuery>) -> Response {
+    let store = &st.scanner.store;
+    let page = match q.limit {
+        Some(limit) => store.list_scans_page(limit.clamp(1, 1000), q.offset).await,
+        None => store.list_scans().await,
+    };
+    match page {
+        Ok(v) => {
+            let total = match q.limit {
+                Some(_) => store.count_scans().await.unwrap_or(v.len() as i64),
+                None => v.len() as i64,
+            };
+            (
+                [(
+                    header::HeaderName::from_static("x-total-count"),
+                    total.to_string(),
+                )],
+                Json(v),
+            )
+                .into_response()
+        }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -585,7 +613,14 @@ async fn get_scan(State(st): State<AppState>, Path(id): Path<Uuid>) -> Response 
     match st.scanner.store.get_scan(id).await {
         Ok(Some(mut rec)) => {
             if let Some(h) = st.scanner.handle(id) {
-                rec.status = h.status();
+                // The engine has no paused state of its own: a paused scan
+                // is a running one that hands out no work.
+                rec.status = match h.status() {
+                    spiderfootplus_core::ScanStatus::Running if h.is_paused() => {
+                        spiderfootplus_core::ScanStatus::Paused
+                    }
+                    live => live,
+                };
             }
             Json(rec).into_response()
         }
@@ -612,9 +647,23 @@ struct EventQuery {
     limit: i64,
     #[serde(default)]
     offset: i64,
+    /// The id of the last event of the previous page: the page after it.
+    /// Steadier than `offset` on a scan that is still running.
+    after: Option<Uuid>,
 }
 fn default_limit() -> i64 {
     500
+}
+
+/// The answer when `id` names no scan. Without it, a route that reads a
+/// scan's rows would answer an unknown scan with an empty list, and the
+/// grade would be an A.
+async fn no_scan(st: &AppState, id: Uuid) -> Option<Response> {
+    match st.scanner.store.get_scan(id).await {
+        Ok(Some(_)) => None,
+        Ok(None) => Some(err(StatusCode::NOT_FOUND, "no such scan")),
+        Err(e) => Some(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
 }
 
 async fn scan_events(
@@ -622,18 +671,37 @@ async fn scan_events(
     Path(id): Path<Uuid>,
     Query(q): Query<EventQuery>,
 ) -> Response {
-    match st
-        .scanner
-        .store
-        .events(id, q.event_type.as_deref(), q.limit.min(5000), q.offset)
-        .await
-    {
+    if let Some(r) = no_scan(&st, id).await {
+        return r;
+    }
+    let store = &st.scanner.store;
+    let limit = q.limit.min(5000);
+    let Some(after) = q.after else {
+        return match store
+            .events(id, q.event_type.as_deref(), limit, q.offset)
+            .await
+        {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        };
+    };
+    let filter = spiderfootplus_core::EventFilter {
+        types: q.event_type.as_deref(),
+        contains: None,
+        with_root: true,
+    };
+    match store.events_after(id, &filter, Some(after), limit).await {
         Ok(v) => Json(v).into_response(),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        // The only way this fails short of a storage error: `after` names
+        // no event of this scan.
+        Err(e) => err(StatusCode::BAD_REQUEST, e.to_string()),
     }
 }
 
 async fn scan_summary(State(st): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    if let Some(r) = no_scan(&st, id).await {
+        return r;
+    }
     match st.scanner.store.summary(id).await {
         Ok(v) => {
             let rows: Vec<_> = v
@@ -647,6 +715,9 @@ async fn scan_summary(State(st): State<AppState>, Path(id): Path<Uuid>) -> Respo
 }
 
 async fn scan_logs(State(st): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    if let Some(r) = no_scan(&st, id).await {
+        return r;
+    }
     match st.scanner.store.logs(id, 500).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -654,6 +725,9 @@ async fn scan_logs(State(st): State<AppState>, Path(id): Path<Uuid>) -> Response
 }
 
 async fn scan_correlations(State(st): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    if let Some(r) = no_scan(&st, id).await {
+        return r;
+    }
     match st.scanner.store.correlations(id).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -680,18 +754,26 @@ async fn scan_export(
             "format must be json, csv, gexf or sarif",
         );
     };
-    match st.scanner.store.export(id, fmt).await {
-        Ok(body) => {
-            let ct = match fmt {
-                spiderfootplus_core::ExportFormat::Json => "application/json",
-                spiderfootplus_core::ExportFormat::Csv => "text/csv",
-                spiderfootplus_core::ExportFormat::Gexf => "application/xml",
-                spiderfootplus_core::ExportFormat::Sarif => "application/sarif+json",
-            };
-            ([(header::CONTENT_TYPE, ct)], body).into_response()
-        }
-        Err(e) => err(StatusCode::NOT_FOUND, e.to_string()),
+    match st.scanner.store.get_scan(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return err(StatusCode::NOT_FOUND, "no such scan"),
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
+    let ct = match fmt {
+        spiderfootplus_core::ExportFormat::Json => "application/json",
+        spiderfootplus_core::ExportFormat::Csv => "text/csv",
+        spiderfootplus_core::ExportFormat::Gexf => "application/xml",
+        spiderfootplus_core::ExportFormat::Sarif => "application/sarif+json",
+    };
+    // Sent as it is read from the database, so a large scan is not held in
+    // memory to export it. An error part-way ends the response short, which
+    // the client sees as a failed download rather than a complete file.
+    let pieces = st.scanner.store.export_stream(id, fmt);
+    let body =
+        axum::body::Body::from_stream(futures::stream::unfold(pieces, |mut pieces| async move {
+            pieces.recv().await.map(|piece| (piece, pieces))
+        }));
+    ([(header::CONTENT_TYPE, ct)], body).into_response()
 }
 
 /// Whether this server can push scans to a Spiderfootplus Cloud account
@@ -724,6 +806,9 @@ async fn push_scan(State(st): State<AppState>, Path(id): Path<Uuid>) -> Response
 /// The scan's posture grade (A–F) and score, from its findings: the same
 /// grade the CLI and reports show.
 async fn scan_grade(State(st): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    if let Some(r) = no_scan(&st, id).await {
+        return r;
+    }
     match st.scanner.store.correlations(id).await {
         Ok(found) => {
             let (grade, score) = spiderfootplus_core::correlation::grade(&found);
@@ -1034,8 +1119,86 @@ pub async fn serve(state: AppState, bind: &str) -> anyhow::Result<()> {
             .run(std::time::Duration::from_secs(30)),
     );
     tracing::info!("Spiderfootplus listening on http://{bind}");
-    axum::serve(listener, router(state)).await?;
+    let scanner = state.scanner.clone();
+    if scanner.cfg.retention_days > 0 {
+        tokio::spawn(retention(scanner.clone()));
+    }
+    tokio::select! {
+        served = axum::serve(listener, router(state)) => served?,
+        _ = shutdown_signal() => stop_scans(&scanner).await,
+    }
     Ok(())
+}
+
+/// Every few hours, delete ended scans older than `retention_days`, keeping
+/// the newest scan of each target so monitors and diffs always have one to
+/// compare with. The database file keeps its size; the freed space is reused
+/// by later scans (`spiderfootplus prune` gives it back to the disk).
+async fn retention(scanner: Arc<Scanner>) {
+    let days = scanner.cfg.retention_days.min(36_500) as i64;
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(6 * 3600));
+    loop {
+        tick.tick().await;
+        let before = spiderfootplus_core::store::days_ago(days);
+        match scanner.store.prune(before, 1).await {
+            Ok(gone) if !gone.is_empty() => tracing::info!(
+                "retention: deleted {} scans older than {days} days",
+                gone.len()
+            ),
+            Ok(_) => {}
+            Err(e) => tracing::warn!("retention: {e:#}"),
+        }
+    }
+}
+
+/// Ctrl+C, or SIGTERM where there is one (`docker stop`, a service manager).
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
+}
+
+/// How long the server waits, when it is asked to exit, for its scans to stop
+/// and store what they have.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// Stop every running scan and wait for each to end, so it is left stopped,
+/// with its findings worked out, instead of looking as if it still ran.
+async fn stop_scans(scanner: &Scanner) {
+    let running = scanner.running();
+    if running.is_empty() {
+        return;
+    }
+    tracing::warn!(
+        "stopping {} running scan(s); what they found is kept and `resume` continues them",
+        running.len()
+    );
+    for scan in &running {
+        scan.stop();
+    }
+    let all = async {
+        for scan in &running {
+            scan.wait().await;
+        }
+    };
+    if tokio::time::timeout(STOP_WAIT, all).await.is_err() {
+        tracing::warn!("some scans did not stop in time; they are closed on the next start");
+    }
 }
 
 #[cfg(test)]
@@ -1153,10 +1316,119 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn scans_page_events_follow_a_cursor_and_exports_stream() {
+        use spiderfootplus_core::store::ScanRecord;
+        use spiderfootplus_core::Event;
+        let st = state_with_token().await;
+        let store = st.scanner.store.clone();
+        let mut ids = Vec::new();
+        for i in 0..3 {
+            let id = Uuid::new_v4();
+            // The first is the newest.
+            let rec: ScanRecord = serde_json::from_value(serde_json::json!({
+                "id": id,
+                "name": format!("scan {i}"),
+                "target": "example.com",
+                "target_kind": "domain",
+                "status": "FINISHED",
+                "modules": [],
+                "created": format!("2026-01-01T00:0{}:00Z", 5 - i),
+                "started": null,
+                "ended": null,
+                "event_count": 0,
+            }))
+            .unwrap();
+            store.create_scan(&rec).await.unwrap();
+            ids.push(id);
+        }
+        let scan = ids[0];
+        let root = Event::root(scan, "example.com");
+        let mut evs = vec![root.clone()];
+        for i in 0..6 {
+            let ip = format!("192.0.2.{i}");
+            evs.push(Event::new(scan, "IP_ADDRESS", ip, "m", Some(&root)));
+        }
+        store.insert_events(&evs).await.unwrap();
+
+        async fn body(res: Response) -> Vec<u8> {
+            axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec()
+        }
+        let json = |bytes: Vec<u8>| serde_json::from_slice::<serde_json::Value>(&bytes).unwrap();
+
+        // A page of scans, newest first, with the total in a header.
+        let page = ScanListQuery {
+            limit: Some(2),
+            offset: 0,
+        };
+        let res = list_scans(State(st.clone()), Query(page)).await;
+        assert_eq!(res.headers()["x-total-count"], "3");
+        let listed = json(body(res).await);
+        assert_eq!(listed.as_array().unwrap().len(), 2);
+        assert_eq!(listed[0]["id"], ids[0].to_string());
+        // Without a limit: every scan, as before.
+        let all = ScanListQuery {
+            limit: None,
+            offset: 0,
+        };
+        let res = list_scans(State(st.clone()), Query(all)).await;
+        assert_eq!(json(body(res).await).as_array().unwrap().len(), 3);
+
+        // Events by cursor: each event once, ROOT included as with offsets.
+        let mut after = None;
+        let mut seen = Vec::new();
+        loop {
+            let q = EventQuery {
+                event_type: None,
+                limit: 3,
+                offset: 0,
+                after,
+            };
+            let res = scan_events(State(st.clone()), Path(scan), Query(q)).await;
+            assert_eq!(res.status(), StatusCode::OK);
+            let page = json(body(res).await);
+            let page = page.as_array().unwrap().clone();
+            let Some(last) = page.last() else { break };
+            after = Some(Uuid::parse_str(last["id"].as_str().unwrap()).unwrap());
+            seen.extend(page.iter().map(|e| e["id"].as_str().unwrap().to_string()));
+        }
+        assert_eq!(seen.len(), 7);
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), 7);
+        let bad = EventQuery {
+            event_type: None,
+            limit: 3,
+            offset: 0,
+            after: Some(Uuid::new_v4()),
+        };
+        let res = scan_events(State(st.clone()), Path(scan), Query(bad)).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+        // The streamed export is the whole document.
+        let fmt = |f: &str| ExportQuery { format: f.into() };
+        let res = scan_export(State(st.clone()), Path(scan), Query(fmt("json"))).await;
+        assert_eq!(res.headers()[header::CONTENT_TYPE], "application/json");
+        let doc = json(body(res).await);
+        assert_eq!(doc["events"].as_array().unwrap().len(), 7);
+        assert_eq!(doc["scan"]["id"], scan.to_string());
+        let res = scan_export(State(st.clone()), Path(scan), Query(fmt("csv"))).await;
+        assert_eq!(
+            String::from_utf8(body(res).await).unwrap().lines().count(),
+            8
+        );
+        let missing = scan_export(State(st.clone()), Path(Uuid::new_v4()), Query(fmt("json")));
+        assert_eq!(missing.await.status(), StatusCode::NOT_FOUND);
+    }
+
     #[test]
     fn openapi_documents_every_route() {
-        let spec: serde_json::Value = serde_yaml::from_str(include_str!("../static/openapi.yaml"))
-            .expect("openapi.yaml parses");
+        let spec: serde_json::Value =
+            spiderfootplus_core::yaml::from_str(include_str!("../static/openapi.yaml"))
+                .expect("openapi.yaml parses");
         let paths = spec["paths"].as_object().expect("paths");
         // Every `.route("/...")` registered on the API router.
         let src = include_str!("lib.rs");

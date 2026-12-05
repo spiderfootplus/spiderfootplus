@@ -1,0 +1,42 @@
+{
+ "reputation": {
+  "address": "192.88.99.1",
+  "threat_score": 3,
+  "allow_ping": true,
+  "as_owner": "Example Hosting",
+  "city": "Amsterdam",
+  "country": "Netherlands",
+  "domain": null,
+  "counts": {
+   "Scanning Host": 14,
+   "Malicious Host": 2
+  },
+  "first_seen": "2026-01-02T00:00:00",
+  "last_seen": "2026-11-30T00:00:00",
+  "activities": [
+   {
+    "name": "Scanning Host",
+    "status": null,
+    "first_date": "2026-01-02T00:00:00",
+    "last_date": "2026-11-30T00:00:00",
+    "data_key": "scan",
+    "source": "sensor"
+   },
+   {
+    "name": "Malicious Host",
+    "status": null,
+    "first_date": "2026-08-10T00:00:00",
+    "last_date": "2026-08-12T00:00:00",
+    "data_key": "mal",
+    "source": "sensor"
+   }
+  ],
+  "matched_bl": [],
+  "matched_cidr": [],
+  "matched_wl": [],
+  "up": true,
+  "reputation_rel": 2,
+  "reputation_rel_checked": "2026-11-30T00:00:00",
+  "reputation_val": 3
+ }
+}

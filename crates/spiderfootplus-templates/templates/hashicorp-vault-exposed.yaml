@@ -10,6 +10,7 @@ info:
   tags: [exposure, secrets, vault, misconfig, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/v1/sys/health"]
     matchers-condition: and
     matchers:
