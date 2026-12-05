@@ -9,7 +9,7 @@ Spiderfootplus is a Rust workspace of small crates:
 | `spiderfootplus-templates` | The template vulnerability scanner — its own YAML format plus an importer for public template sets. |
 | `spiderfootplus-api` | REST API (axum) + OpenAPI spec + the embedded web UI. |
 | `spiderfootplus-python` | Bridge that runs legacy Python modules unchanged (feature `legacy`). |
-| `spiderfootplus-cli` | The `spiderfootplus` binary. |
+| `spiderfootplus` (`crates/spiderfootplus-cli`) | The `spiderfootplus` binary. |
 
 ## How a scan runs
 

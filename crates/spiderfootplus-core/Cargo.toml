@@ -2,9 +2,9 @@
 name = "spiderfootplus-core"
 version.workspace = true
 edition.workspace = true
-publish = false
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
 description = "Spiderfootplus core: event model, module contract, scan orchestrator, storage"
 

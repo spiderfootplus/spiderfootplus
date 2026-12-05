@@ -2,14 +2,14 @@
 name = "spiderfootplus-api"
 version.workspace = true
 edition.workspace = true
-publish = false
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
 description = "Spiderfootplus REST API and embedded web UI"
 
 [dependencies]
-spiderfootplus-core = { path = "../spiderfootplus-core" }
+spiderfootplus-core.workspace = true
 tokio.workspace = true
 axum.workspace = true
 tower-http.workspace = true

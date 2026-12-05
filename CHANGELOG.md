@@ -13,6 +13,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Action reference and the Docker image name
   (`ghcr.io/spiderfootplus/spiderfootplus`) now use it. Releases up to 0.9.0
   were published from the earlier repository.
+- The `spiderfootplus-cli` package is now called `spiderfootplus`, so
+  `cargo install spiderfootplus` installs the command. Build with
+  `-p spiderfootplus`.
+
+### Added
+- Package managers: `brew install spiderfootplus/tap/spiderfootplus`,
+  `scoop install spiderfootplus/spiderfootplus` (after
+  `scoop bucket add spiderfootplus https://github.com/spiderfootplus/scoop-bucket`)
+  and `cargo install spiderfootplus`. Each release updates them.
+- The Python and TypeScript SDKs are published as `spiderfootplus-client` on
+  PyPI and npm.
 
 ### Removed
 - The Better Spider compatibility names. The `bspider` command, `BSPIDER_*`

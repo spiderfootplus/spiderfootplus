@@ -7,8 +7,7 @@ A typed TypeScript/JavaScript client for the
 not supported: the server refuses cross-origin requests.
 
 ```sh
-cd sdks/typescript && npm install && npm run build   # from a checkout of the repository
-npm install /path/to/spiderfootplus/sdks/typescript  # then, in your project
+npm install spiderfootplus-client
 ```
 
 ```ts

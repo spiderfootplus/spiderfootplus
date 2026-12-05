@@ -32,7 +32,7 @@ struct Doc {
     providers: Vec<Provider>,
 }
 
-const RAW: &str = include_str!("../../../data/providers.yaml");
+const RAW: &str = include_str!(env!("SFP_PROVIDERS_YAML"));
 
 /// Every registered provider, sorted by category then name.
 pub fn load() -> Vec<Provider> {

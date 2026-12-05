@@ -56,10 +56,21 @@ curl -fsSL https://github.com/spiderfootplus/spiderfootplus/releases/latest/down
 irm https://github.com/spiderfootplus/spiderfootplus/releases/latest/download/install.ps1 | iex
 ```
 
+**Homebrew** (macOS, Linux) and **Scoop** (Windows):
+
+```sh
+brew install spiderfootplus/tap/spiderfootplus
+```
+
+```powershell
+scoop bucket add spiderfootplus https://github.com/spiderfootplus/scoop-bucket
+scoop install spiderfootplus/spiderfootplus
+```
+
 **With Cargo** (Rust 1.89+):
 
 ```sh
-cargo install --locked --git https://github.com/spiderfootplus/spiderfootplus spiderfootplus-cli
+cargo install --locked spiderfootplus
 ```
 
 **Docker**:

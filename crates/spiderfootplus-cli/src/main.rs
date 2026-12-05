@@ -2100,7 +2100,7 @@ async fn run() -> anyhow::Result<()> {
     match cmd {
         Cmd::Init { force } => {
             use colored::Colorize;
-            const STARTER: &str = include_str!("../../../spiderfootplus.example.yaml");
+            const STARTER: &str = include_str!(env!("SFP_EXAMPLE_CONFIG"));
             let ok = |label: &str, detail: String| {
                 println!("  {} {}  {}", "✓".green(), label, detail.bright_black());
             };
@@ -2183,7 +2183,7 @@ async fn run() -> anyhow::Result<()> {
             );
         }
         Cmd::Config { init, force } if init => {
-            const STARTER: &str = include_str!("../../../spiderfootplus.example.yaml");
+            const STARTER: &str = include_str!(env!("SFP_EXAMPLE_CONFIG"));
             let path = write_config_to();
             if path.exists() && !force {
                 anyhow::bail!(
@@ -3879,12 +3879,9 @@ mod tests {
         assert!(url.contains("version=spiderfootplus+1.2.3"));
         assert!(url.contains("os=Ubuntu+24.04+%28x86_64%29"));
         // The form must still have fields with these ids, and the templates exist.
-        let form = include_str!("../../../.github/ISSUE_TEMPLATE/bug_report.yml");
+        let form = include_str!(env!("SFP_BUG_FORM"));
         assert!(form.contains("id: version") && form.contains("id: os"));
-        assert!(
-            include_str!("../../../.github/ISSUE_TEMPLATE/feature_request.yml")
-                .contains("name: Feature request")
-        );
+        assert!(include_str!(env!("SFP_FEATURE_FORM")).contains("name: Feature request"));
         assert!(feedback_url(FeedbackKind::Security, "", "").ends_with("/security/advisories/new"));
     }
 

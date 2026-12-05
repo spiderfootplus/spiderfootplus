@@ -22,10 +22,23 @@ irm https://github.com/spiderfootplus/spiderfootplus/releases/latest/download/in
 Set `SPIDERFOOTPLUS_VERSION=v0.5.0` to install a specific release, or
 `SPIDERFOOTPLUS_INSTALL_DIR` to choose the folder.
 
+## Homebrew (macOS, Linux)
+
+```sh
+brew install spiderfootplus/tap/spiderfootplus
+```
+
+## Scoop (Windows)
+
+```powershell
+scoop bucket add spiderfootplus https://github.com/spiderfootplus/scoop-bucket
+scoop install spiderfootplus/spiderfootplus
+```
+
 ## With Cargo
 
 ```sh
-cargo install --locked --git https://github.com/spiderfootplus/spiderfootplus spiderfootplus-cli
+cargo install --locked spiderfootplus
 ```
 
 ## Docker
@@ -43,7 +56,7 @@ You need Rust 1.89 or newer ([rustup.rs](https://rustup.rs)).
 ```sh
 git clone https://github.com/spiderfootplus/spiderfootplus
 cd spiderfootplus
-cargo build --release -p spiderfootplus-cli
+cargo build --release -p spiderfootplus
 ./target/release/spiderfootplus --help
 ```
 
@@ -63,7 +76,7 @@ and headers):
 
 ```sh
 pip install -r modules/requirements.txt
-cargo build --release -p spiderfootplus-cli --features legacy
+cargo build --release -p spiderfootplus --features legacy
 ./target/release/spiderfootplus --legacy modules/legacy scan example.com
 ```
 

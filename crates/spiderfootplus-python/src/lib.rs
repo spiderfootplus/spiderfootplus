@@ -44,7 +44,7 @@ mod imp {
     use std::sync::{Arc, Mutex};
     use uuid::Uuid;
 
-    const BRIDGE_SRC: &str = include_str!("../../../modules/shim/bridge.py");
+    const BRIDGE_SRC: &str = include_str!(env!("SFP_BRIDGE_PY"));
 
     #[derive(Deserialize)]
     struct Discovered {

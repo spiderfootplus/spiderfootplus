@@ -2,14 +2,14 @@
 name = "spiderfootplus-templates"
 version.workspace = true
 edition.workspace = true
-publish = false
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
 description = "Template-driven vulnerability checks for Spiderfootplus"
 
 [dependencies]
-spiderfootplus-core = { path = "../spiderfootplus-core" }
+spiderfootplus-core.workspace = true
 tokio.workspace = true
 async-trait.workspace = true
 serde.workspace = true

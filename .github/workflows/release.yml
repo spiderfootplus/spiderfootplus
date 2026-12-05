@@ -52,7 +52,7 @@ jobs:
           rustup target add ${{ matrix.target }}
       - name: Build
         shell: bash
-        run: cargo build --release --locked -p spiderfootplus-cli --target ${{ matrix.target }}
+        run: cargo build --release --locked -p spiderfootplus --target ${{ matrix.target }}
       - name: Smoke test
         if: matrix.native
         shell: bash
@@ -138,3 +138,75 @@ jobs:
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           retry docker push "$image:$VERSION"
           retry docker push "$image:latest"
+
+  # cargo install spiderfootplus. Runs after the GitHub release so a failed
+  # build never publishes crates. Needs the CARGO_REGISTRY_TOKEN secret (a
+  # crates.io token with the publish-update scope for the six crates).
+  crates:
+    needs: [check, publish]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Publish to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::warning::CARGO_REGISTRY_TOKEN is not set; skipping crates.io"
+            exit 0
+          fi
+          # A crate is packaged from its own folder; copy in the repository
+          # files it embeds (data/, correlations/, the starter config).
+          python3 scripts/vendor-crate-data.py
+          cargo publish --workspace --locked --allow-dirty
+
+  # brew install spiderfootplus/tap/spiderfootplus and
+  # scoop install spiderfootplus/spiderfootplus. Each repository takes a
+  # deploy key with write access, stored here as a secret.
+  package-managers:
+    needs: [check, publish]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Write the formula and the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" -p SHA256SUMS -D "$RUNNER_TEMP"
+          python3 scripts/package-managers.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP/pm"
+      - name: Push to the Homebrew tap and the Scoop bucket
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          BUCKET_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
+        run: |
+          push() { # repo, key, path inside $RUNNER_TEMP/pm
+            local repo="$1" key="$2" path="$3"
+            if [ -z "$key" ]; then
+              echo "::warning::no deploy key for $repo; skipping"
+              return 0
+            fi
+            local k="$RUNNER_TEMP/key-${repo##*/}"
+            printf '%s\n' "$key" > "$k"
+            chmod 600 "$k"
+            local dir="$RUNNER_TEMP/${repo##*/}"
+            GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+              git clone --depth 1 "git@github.com:$repo.git" "$dir"
+            mkdir -p "$dir/$(dirname "$path")"
+            cp "$RUNNER_TEMP/pm/$path" "$dir/$path"
+            cd "$dir"
+            git add "$path"
+            if git diff --cached --quiet; then
+              echo "$repo already has $GITHUB_REF_NAME"
+            else
+              git -c user.name="github-actions[bot]" \
+                  -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                  commit -q -m "spiderfootplus ${GITHUB_REF_NAME#v}"
+              GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes" git push -q origin HEAD
+              echo "pushed $path to $repo"
+            fi
+            cd - >/dev/null
+            rm -f "$k"
+          }
+          push spiderfootplus/homebrew-tap "$TAP_KEY" Formula/spiderfootplus.rb
+          push spiderfootplus/scoop-bucket "$BUCKET_KEY" bucket/spiderfootplus.json
