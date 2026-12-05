@@ -1,0 +1,3 @@
+https://api.shodan.io/dns/domain/example.com?key=<key>
+Recorded on 2026-12-05 and trimmed to six DNS records.
+Shodan answered this lookup without a valid key.

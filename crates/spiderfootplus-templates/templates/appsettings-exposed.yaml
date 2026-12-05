@@ -6,6 +6,7 @@ info:
   tags: [exposure, config, aspnet]
 http:
   - method: GET
+    redirects: true
     path: ["/appsettings.json"]
     matchers-condition: and
     matchers:

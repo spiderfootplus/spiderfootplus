@@ -1,3 +1,4 @@
+mod args;
 mod client;
 mod confidence;
 mod diff;
@@ -14,640 +15,14 @@ mod ui;
 mod watch;
 
 use anyhow::Context;
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use args::{Cli, CloudAction, Cmd, KeysAction, McpAction, ProfilesAction, UseCaseArg};
+use clap::{CommandFactory, Parser};
 use diff::PrintDiff;
 use spiderfootplus_core::{
     scan::ScanRequest, GlobalConfig, ModuleRegistry, Scanner, Store, Target, TargetKind, UseCase,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
-
-#[derive(Parser)]
-#[command(
-    name = "spiderfootplus",
-    version,
-    about = "Spiderfootplus: OSINT automation that finishes its scans",
-    after_help = "Docs: https://spiderfootplus.com/docs
-Found a bug or have an idea? spiderfootplus feedback"
-)]
-struct Cli {
-    /// Config file (YAML). Env vars SPIDERFOOTPLUS_* override it.
-    #[arg(
-        short,
-        long,
-        global = true,
-        env = "SPIDERFOOTPLUS_CONFIG",
-        help_heading = "Global options"
-    )]
-    config: Option<PathBuf>,
-    /// Directory of legacy Python modules (sfp_*.py). Needs the `legacy` build.
-    #[arg(long, global = true, env = "SPIDERFOOTPLUS_LEGACY_MODULES", help_heading = "Global options",
-          hide = !cfg!(feature = "legacy"))]
-    legacy: Option<PathBuf>,
-    /// Increase log detail: -v info, -vv debug, -vvv trace (default: warnings only).
-    #[arg(short, long, global = true, action = clap::ArgAction::Count, help_heading = "Global options")]
-    verbose: u8,
-    /// Only errors and results: no banner, live panel, summary or hints.
-    /// Overrides -v.
-    #[arg(short, long, global = true, help_heading = "Global options")]
-    quiet: bool,
-    /// Use a running `spiderfootplus serve` instead of this machine: `scan`,
-    /// `scans`, `show`, `report`, `dossier`, `summarize`, `events`, `export`,
-    /// `diff`, `delete`, `resume`, `modules` and `keys` work against it.
-    /// E.g. http://127.0.0.1:5001
-    #[arg(
-        long,
-        global = true,
-        env = "SPIDERFOOTPLUS_SERVER",
-        help_heading = "Global options"
-    )]
-    server: Option<String>,
-    /// API token for --server
-    #[arg(
-        long,
-        global = true,
-        env = "SPIDERFOOTPLUS_TOKEN",
-        help_heading = "Global options"
-    )]
-    token: Option<String>,
-    /// Route outbound web traffic through this proxy to hide your IP from
-    /// targets, e.g. socks5://127.0.0.1:9050 or http://127.0.0.1:8080.
-    /// Overrides the config file and SPIDERFOOTPLUS_PROXY.
-    #[arg(long, global = true, help_heading = "Global options")]
-    proxy: Option<String>,
-    /// Shortcut for --proxy socks5://127.0.0.1:9050 (route through local Tor).
-    #[arg(long, global = true, help_heading = "Global options")]
-    tor: bool,
-    /// Override the User-Agent sent on web requests (OPSEC: blend in or identify).
-    #[arg(long, global = true, help_heading = "Global options")]
-    user_agent: Option<String>,
-    /// With no command, a short welcome with the first commands to run.
-    #[command(subcommand)]
-    cmd: Option<Cmd>,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum UseCaseArg {
-    Passive,
-    Footprint,
-    Investigate,
-    All,
-}
-
-#[derive(Subcommand)]
-enum CloudAction {
-    /// Sign in: opens spiderfootplus.com in your browser, where you approve
-    /// this computer, and keeps the token it gets. On a machine without a
-    /// browser, use --paste with a token made on the account page.
-    Login {
-        /// A token made on the account page (sfp_…). Prefer --paste, so it
-        /// stays out of shell history.
-        token: Option<String>,
-        /// Paste a token made on the account page instead of approving in
-        /// the browser (hidden input).
-        #[arg(long, conflicts_with = "token")]
-        paste: bool,
-    },
-    /// Forget the stored token.
-    Logout,
-    /// Show the account the stored token belongs to, and its quota.
-    Whoami {
-        #[arg(long)]
-        json: bool,
-    },
-    /// Upload scans to your account (default: the latest scan).
-    Push {
-        /// Which scans: `last`, a short id, a full id or a target (its newest scan).
-        #[arg(default_value = "last")]
-        scans: Vec<String>,
-    },
-    /// List the scans stored in your account.
-    List {
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum McpAction {
-    /// Print the snippet that adds Spiderfootplus to an MCP client: claude-code,
-    /// claude-desktop, cursor, vscode or codex (all of them when omitted).
-    Config { client: Option<String> },
-}
-
-#[derive(Subcommand)]
-enum KeysAction {
-    /// Store a key for a module (prompts with hidden input if the value is omitted).
-    Set {
-        /// The module, as `spiderfootplus modules --needs-key` lists it.
-        module: String,
-        /// The key. Leave it out to be prompted, so it stays out of your
-        /// shell history.
-        value: Option<String>,
-        /// Store it even if no module of that name takes a key in this build.
-        #[arg(long)]
-        force: bool,
-    },
-    /// List modules that have a key stored (values are never shown).
-    List {
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove a module's key.
-    Rm { module: String },
-    /// Show where the encrypted key store lives.
-    Path,
-}
-
-#[derive(Subcommand)]
-enum ProfilesAction {
-    /// List every profile (the default).
-    List {
-        #[arg(long)]
-        json: bool,
-    },
-    /// Show a profile's modules and option overrides.
-    Show { name: String },
-    /// Save a custom profile (replaces one of the same name).
-    Save {
-        name: String,
-        /// Start from this profile's modules and options.
-        #[arg(long)]
-        from: Option<String>,
-        /// Modules (replaces those from --from).
-        #[arg(short, long, value_delimiter = ',')]
-        modules: Vec<String>,
-        /// Option override, e.g. --set port_scan.ports=80,443 (repeatable).
-        #[arg(long = "set", value_name = "MODULE.OPTION=VALUE")]
-        set: Vec<String>,
-        /// One-line description.
-        #[arg(long)]
-        about: Option<String>,
-    },
-    /// Delete a custom profile.
-    Rm { name: String },
-}
-
-#[derive(Subcommand)]
-enum Cmd {
-    /// Run a scan and print results as they arrive.
-    #[command(after_help = "Examples:
-  spiderfootplus scan example.com
-  spiderfootplus scan example.com -p passive --tor
-  spiderfootplus scan jsmith --as username -u investigate
-  spiderfootplus scan -f targets.txt -j 4 --json > events.jsonl")]
-    Scan {
-        /// One or more targets: domain, IP, netblock, ASN, email, phone,
-        /// "Human Name", "username", bitcoin address.
-        #[arg(required_unless_present = "targets_file")]
-        targets: Vec<String>,
-        /// Read the targets as this kind: domain, ip, netblock, asn, email,
-        /// phone, name, username or bitcoin. Needed for usernames and people's
-        /// names, which look like other words: `scan jsmith --as username`.
-        /// (`username:jsmith` on its own works too.)
-        #[arg(long = "as", value_name = "KIND", value_parser = parse_kind)]
-        as_kind: Option<TargetKind>,
-        /// Read targets from a file (one per line, # comments allowed).
-        #[arg(short = 'f', long = "targets-file")]
-        targets_file: Option<PathBuf>,
-        /// Scan profile: quick, standard, web, passive, full, or one you saved
-        /// (`spiderfootplus profiles`). Default: standard.
-        #[arg(short, long)]
-        profile: Option<String>,
-        /// Modules to run instead of the profile's (dependencies are not added).
-        #[arg(short, long, value_delimiter = ',')]
-        modules: Vec<String>,
-        /// Run the modules of a use case instead of a profile.
-        #[arg(short, long, value_enum, conflicts_with = "profile")]
-        use_case: Option<UseCaseArg>,
-        /// Set a module option for this scan, e.g. --set port_scan.ports=80,443
-        /// (repeatable).
-        #[arg(long = "set", value_name = "MODULE.OPTION=VALUE")]
-        set: Vec<String>,
-        /// Output format: tab (the live read-out on a terminal), json or csv
-        /// (one event per line).
-        #[arg(short, long, default_value = "tab", value_parser = ["tab", "json", "csv"])]
-        output: String,
-        /// Same as -o json.
-        #[arg(long, conflicts_with = "output")]
-        json: bool,
-        /// Only print these event types (comma separated)
-        #[arg(short = 't', long, value_delimiter = ',')]
-        types: Vec<String>,
-        /// Hide these event types from the live read-out (still stored), e.g.
-        /// -x LINKED_URL_INTERNAL,RAW_RIR_DATA
-        #[arg(short = 'x', long, value_delimiter = ',')]
-        exclude: Vec<String>,
-        /// Leave these alone: hostnames (a name covers everything under it;
-        /// *.name covers only what is under it), IP addresses or CIDR ranges,
-        /// comma separated or a file with one per line (repeatable).
-        #[arg(long, value_name = "HOST|IP|CIDR|FILE")]
-        skip: Vec<String>,
-        /// Stay within these hosts / addresses / ranges (same forms as --skip).
-        /// Hosts are limited only if you list hosts, addresses only if you list
-        /// addresses. The target itself is always scanned.
-        #[arg(long, value_name = "HOST|IP|CIDR|FILE")]
-        only: Vec<String>,
-        /// Stream every event as it arrives (the classic firehose) instead of the
-        /// live progress dashboard. Handy for watching or piping a scan live.
-        #[arg(short = 'S', long)]
-        stream: bool,
-        /// OPSEC: skip modules that open raw TCP connections to the target
-        /// (port scan, TLS and DNS-posture checks). These bypass any --proxy and
-        /// reveal your IP, so --strict keeps a proxied scan from leaking it.
-        #[arg(long)]
-        strict: bool,
-        /// Scan this many targets at once (default 1). Speeds up multi-target
-        /// runs; each target then prints a one-line result as it finishes.
-        #[arg(short = 'j', long, default_value = "1")]
-        jobs: usize,
-        /// After the scan, write a full export here (format from the extension: .json/.csv/.gexf/.sarif)
-        #[arg(long)]
-        out: Option<PathBuf>,
-        /// Name this operation
-        #[arg(short, long)]
-        name: Option<String>,
-        /// After the scan, upload it to your account on spiderfootplus.com
-        /// (see `spiderfootplus cloud login`).
-        #[arg(long)]
-        push: bool,
-        /// Exit with code 5 when a finding of this severity or worse turns up
-        /// (critical, high, medium, low, info). For CI pipelines.
-        #[arg(long, value_name = "SEVERITY", value_parser = parse_severity)]
-        fail_on: Option<String>,
-    },
-    /// List stored scans (operations).
-    Scans {
-        #[arg(long)]
-        json: bool,
-    },
-    /// Continue a scan that was stopped, failed or paused, keeping its results.
-    Resume {
-        /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
-        /// full id, or a target you scanned (its newest scan).
-        scan_id: String,
-        /// Print every event as it arrives instead of the live dashboard.
-        #[arg(long)]
-        stream: bool,
-    },
-    /// Show a stored scan: status, type counts and findings.
-    Show {
-        /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
-        /// full id, or a target you scanned (its newest scan).
-        scan_id: String,
-        /// Print the scan, its type counts, findings and module health as JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Compare two scans: new and removed hosts, ports, URLs and findings.
-    #[command(after_help = "Examples:
-  spiderfootplus diff example.com            # that target's two newest scans
-  spiderfootplus diff last~1 last -o md --out changes.md")]
-    Diff {
-        /// The earlier scan (`last~1`, a short id, …). A target name on its own
-        /// compares that target's two newest scans.
-        old_scan: String,
-        /// The later scan. Defaults to the newest.
-        new_scan: Option<String>,
-        /// Output format: text or md.
-        #[arg(short, long, default_value = "text", ignore_case = true,
-              value_parser = ["text", "md", "markdown"])]
-        output: String,
-        /// Write to a file instead of stdout (always Markdown).
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
-    /// Write a plain-language executive brief of a scan with Claude, using your
-    /// own Anthropic API key (ANTHROPIC_API_KEY, or `keys set anthropic`).
-    /// Sends a digest of the scan (findings, grade, assets; emails only as a
-    /// count) to the Anthropic API. Nothing is sent unless you run this.
-    Summarize {
-        /// Which scan: `last`, a short id, the full id, or a target you scanned.
-        #[arg(default_value = "last")]
-        scan_id: String,
-        /// Claude model to use.
-        #[arg(long, default_value = summarize::DEFAULT_MODEL)]
-        model: String,
-        /// How hard the model thinks: low, medium, high, xhigh or max.
-        #[arg(long, default_value = "medium")]
-        effort: String,
-        /// Write the Markdown brief to a file instead of stdout.
-        #[arg(long)]
-        out: Option<PathBuf>,
-        /// Print the digest that would be sent, and send nothing.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// Build a shareable report of a scan (terminal brief, Markdown, JSON, or an
-    /// interactive HTML page with collapsible dropdowns for every section).
-    #[command(after_help = "Examples:
-  spiderfootplus report last
-  spiderfootplus report last --brief
-  spiderfootplus report last -o html --open
-  spiderfootplus report example.com -o md --out report.md")]
-    Report {
-        /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
-        /// full id, or a target you scanned (its newest scan).
-        scan_id: String,
-        /// Output format: text, md, json, html or pdf. `pdf` renders the HTML
-        /// report through a headless Chrome/Edge/Chromium (Edge ships with
-        /// Windows); set SPIDERFOOTPLUS_CHROME to point at a specific browser.
-        #[arg(short, long, default_value = "text", ignore_case = true,
-              value_parser = ["text", "md", "markdown", "json", "html", "pdf"])]
-        output: String,
-        /// Same as -o json.
-        #[arg(long, conflicts_with = "output")]
-        json: bool,
-        /// Write to a file instead of stdout (md unless -o json/html/pdf; html
-        /// and pdf default to report-<id>.{html,pdf} when omitted).
-        #[arg(long)]
-        out: Option<PathBuf>,
-        /// Open the HTML or PDF report once it is written.
-        #[arg(long)]
-        open: bool,
-        /// One-screen summary: grade, headline counts and top findings
-        /// (text output only).
-        #[arg(long, short_alias = 'b')]
-        brief: bool,
-    },
-    /// One-screen domain intelligence profile from a stored scan.
-    Dossier {
-        /// Which scan: `last`, a short id from `scans`, the full id, or a target
-        /// you scanned (its newest scan).
-        scan_id: String,
-        /// Output format: text or md.
-        #[arg(short, long, default_value = "text", ignore_case = true,
-              value_parser = ["text", "md", "markdown"])]
-        output: String,
-        /// Write to a file instead of stdout.
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
-    /// Print the events of a stored scan.
-    #[command(after_help = "Examples:
-  spiderfootplus events last -t DNS_TEXT,EMAILADDR
-  spiderfootplus events last --json > events.jsonl")]
-    Events {
-        /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
-        /// full id, or a target you scanned (its newest scan).
-        scan_id: String,
-        /// Only these event types (comma-separated, e.g. URL_FORM,URL_PARAMETER)
-        #[arg(short = 't', long)]
-        r#type: Option<String>,
-        #[arg(short, long, default_value = "1000")]
-        limit: i64,
-        /// Skip this many rows (for paging with --limit).
-        #[arg(long, default_value = "0")]
-        offset: i64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Delete a stored scan and its data.
-    Delete {
-        /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
-        /// full id, or a target you scanned (its newest scan).
-        scan_id: String,
-        /// Skip the confirmation prompt.
-        #[arg(short, long)]
-        yes: bool,
-    },
-    /// Print a shell completion script (bash, zsh, fish, powershell, elvish).
-    Completions { shell: clap_complete::Shell },
-    /// Manage encrypted API keys for data providers.
-    #[command(after_help = "Examples:
-  spiderfootplus modules --needs-key         # which modules take a key
-  spiderfootplus keys set shodan             # prompts for the key
-  spiderfootplus keys list")]
-    Keys {
-        #[command(subcommand)]
-        action: KeysAction,
-    },
-    /// Keep scan results in your account on spiderfootplus.com and browse them
-    /// there: `cloud login` once, then `cloud push` or `scan --push`.
-    #[command(after_help = "Examples:
-  spiderfootplus cloud login
-  spiderfootplus scan example.com --push
-  spiderfootplus cloud push last")]
-    Cloud {
-        #[command(subcommand)]
-        action: CloudAction,
-    },
-    /// List data providers and their status (alive/dead, free tier or paid).
-    Providers {
-        /// Only this status: alive, degraded or dead.
-        #[arg(short, long)]
-        status: Option<String>,
-        /// Only providers with a free tier or trial.
-        #[arg(long, short_alias = 'f')]
-        free: bool,
-        /// Filter by category text (substring, case-insensitive).
-        #[arg(long)]
-        category: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// List available modules.
-    Modules {
-        /// Only modules that run for this use case.
-        #[arg(short, long, value_enum)]
-        use_case: Option<UseCaseArg>,
-        /// Only modules that take an API key, with their data source and
-        /// whether a key is stored.
-        #[arg(long)]
-        needs_key: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Show the resolved configuration: paths, proxy, and which modules have
-    /// an API key configured (names only, never the secrets).
-    Config {
-        /// Write a starter config file (spiderfootplus.yaml, or the -c path).
-        #[arg(long)]
-        init: bool,
-        /// Overwrite the file if it already exists.
-        #[arg(long)]
-        force: bool,
-    },
-    /// First-run setup: write a starter config, check everything is ready, and
-    /// show the first commands to run.
-    Init {
-        /// Overwrite the config file if it already exists.
-        #[arg(long)]
-        force: bool,
-    },
-    /// List event types.
-    Types {
-        #[arg(long)]
-        json: bool,
-    },
-    /// List the bundled correlation rules.
-    Rules {
-        #[arg(long)]
-        json: bool,
-    },
-    /// List loaded vulnerability-check templates (bundled + --dir).
-    Templates {
-        /// Extra template directory to load.
-        #[arg(long)]
-        dir: Option<PathBuf>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Re-run correlation rules against a stored scan.
-    Correlate {
-        /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
-        /// full id, or a target you scanned (its newest scan).
-        scan_id: String,
-    },
-    /// Export a stored scan as json, csv, gexf or sarif.
-    #[command(after_help = "Examples:
-  spiderfootplus export last --out scan.json
-  spiderfootplus export last -o csv > events.csv
-  spiderfootplus export last -o gexf --out graph.gexf
-  spiderfootplus export last -o sarif --out findings.sarif")]
-    Export {
-        /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
-        /// full id, or a target you scanned (its newest scan).
-        scan_id: String,
-        /// Output format: json, csv, gexf or sarif (findings, for code scanning).
-        #[arg(short, long, visible_alias = "format", default_value = "json", ignore_case = true,
-              value_parser = ["json", "csv", "gexf", "sarif"])]
-        output: String,
-        /// Write to a file instead of stdout.
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
-    /// Run one module against one event and print what it emits. Handy for
-    /// checking whether a module (or an API key) works.
-    Try {
-        module: String,
-        /// Event type to feed in, e.g. INTERNET_NAME
-        event_type: String,
-        /// Event data, e.g. example.com
-        data: String,
-        /// Target the module should consider "on target" (defaults to data)
-        #[arg(long)]
-        target: Option<String>,
-    },
-    /// List, show, save and remove scan profiles.
-    Profiles {
-        #[command(subcommand)]
-        action: Option<ProfilesAction>,
-    },
-    /// Re-scan a target on a schedule and report what changed since last time.
-    #[command(after_help = "Examples:
-  spiderfootplus watch example.com --every 6h --webhook https://hooks.slack.com/services/...
-  spiderfootplus watch example.com --once --alert-on high   # for cron: exit 3 = changed")]
-    Watch {
-        /// The target to watch (domain, IP, …).
-        target: String,
-        /// Read the target as this kind (see `scan --as`).
-        #[arg(long = "as", value_name = "KIND", value_parser = parse_kind)]
-        as_kind: Option<TargetKind>,
-        /// Scan profile for every run (default: standard).
-        #[arg(short, long)]
-        profile: Option<String>,
-        /// Modules to run instead of the profile's.
-        #[arg(short, long, value_delimiter = ',')]
-        modules: Vec<String>,
-        /// Module option for every run, e.g. --set port_scan.ports=top100.
-        #[arg(long = "set", value_name = "MODULE.OPTION=VALUE")]
-        set: Vec<String>,
-        /// Time between scans: 30m, 6h, 1d, 1h30m (default 1d).
-        #[arg(short, long, conflicts_with = "once")]
-        every: Option<String>,
-        /// Run one scan, report changes and exit: code 0 = no change,
-        /// 3 = something changed. For cron or Task Scheduler.
-        #[arg(long)]
-        once: bool,
-        /// POST the changes to this URL. Slack and Discord webhook URLs get
-        /// a message in their own format; any other URL gets JSON whose
-        /// `text` field is the readable message.
-        #[arg(long)]
-        webhook: Option<String>,
-        /// Sign the webhook body with HMAC-SHA256 under this secret, in the
-        /// X-Spiderfootplus-Signature header (sha256=<hex>).
-        #[arg(long, env = "SPIDERFOOTPLUS_WEBHOOK_SECRET", requires = "webhook")]
-        webhook_secret: Option<String>,
-        /// When to send the webhook: any (any change, the default), findings
-        /// (new findings only), or critical / high / medium / low (new
-        /// findings of that severity or worse).
-        #[arg(long, default_value = "any", value_parser = parse_alert_on)]
-        alert_on: spiderfootplus_core::alert::AlertOn,
-        /// Leave these hosts / addresses / ranges alone (see `scan --skip`).
-        #[arg(long, value_name = "HOST|IP|CIDR|FILE")]
-        skip: Vec<String>,
-        /// Stay within these hosts / addresses / ranges (see `scan --only`).
-        #[arg(long, value_name = "HOST|IP|CIDR|FILE")]
-        only: Vec<String>,
-        /// Upload every finished scan to your account on spiderfootplus.com,
-        /// where the Changes view compares it with the previous one.
-        #[arg(long)]
-        push: bool,
-    },
-    /// Start the web UI and API server.
-    #[command(after_help = "Examples:
-  spiderfootplus serve                       # prints a sign-in link for the browser
-  spiderfootplus serve -b 0.0.0.0:5001       # reachable from other machines; keep the token
-  spiderfootplus scans --server http://127.0.0.1:5001   # then read its scans from here")]
-    Serve {
-        #[arg(short, long, default_value = "127.0.0.1:5001")]
-        bind: String,
-        /// Turn the API token off. Only allowed on 127.0.0.1, ::1 or localhost.
-        #[arg(long)]
-        no_auth: bool,
-        /// API token. Default: one made on first start and kept in the
-        /// encrypted key store, so a browser stays signed in across restarts.
-        #[arg(long, env = "SPIDERFOOTPLUS_API_TOKEN")]
-        token: Option<String>,
-        /// Replace the kept token with a new one (signs every browser and API
-        /// client out).
-        #[arg(long, conflicts_with_all = ["token", "no_auth"])]
-        new_token: bool,
-    },
-    /// Run as a Model Context Protocol (MCP) server over stdio, so an AI agent
-    /// can drive scans and read reports. Speaks JSON-RPC on stdin/stdout.
-    /// `spiderfootplus mcp config` prints how to add it to your client.
-    Mcp {
-        #[command(subcommand)]
-        action: Option<McpAction>,
-    },
-    /// Check this machine's specs and suggest how best to run Spiderfootplus on
-    /// it (which profile, how many parallel targets).
-    Doctor,
-    /// Report a bug, suggest an idea, ask a question, or report a security
-    /// issue privately. Opens the GitHub page for it with your version and
-    /// platform filled in; nothing is sent until you submit it there.
-    #[command(after_help = "Examples:
-  spiderfootplus feedback
-  spiderfootplus feedback idea
-  spiderfootplus feedback --print")]
-    Feedback {
-        /// What it is about.
-        #[arg(value_enum, default_value_t = FeedbackKind::Bug)]
-        kind: FeedbackKind,
-        /// Print the link and do not open a browser.
-        #[arg(long)]
-        print: bool,
-    },
-    /// Check that each module's outside data source still answers, by
-    /// running every module on a known-good input. Exit code 4 when a
-    /// source is failing.
-    Health {
-        /// Only these modules (comma-separated).
-        #[arg(short, long, value_delimiter = ',')]
-        modules: Vec<String>,
-        /// Print the results as JSON.
-        #[arg(long)]
-        json: bool,
-        /// Seconds to wait for each module.
-        #[arg(long, default_value_t = 90)]
-        timeout: u64,
-        /// Modules to check at once.
-        #[arg(short, long, default_value_t = 8)]
-        jobs: usize,
-    },
-}
 
 /// Map the CLI's use-case argument to the engine enum. `All` means "don't
 /// filter", so it returns None.
@@ -814,11 +189,18 @@ async fn drive_scan(
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         printer_task.abort();
         if lagged.load(std::sync::atomic::Ordering::Relaxed) {
-            if let Ok(all) = scanner.store.all_events(handle.id).await {
-                let printed = printed.lock().unwrap();
-                for ev in all
+            let printed = std::mem::take(&mut *printed.lock().unwrap());
+            let filter = spiderfootplus_core::EventFilter::default();
+            let mut after = None;
+            while let Ok(page) = scanner
+                .store
+                .events_after(handle.id, &filter, after, 2000)
+                .await
+            {
+                let Some(last) = page.last() else { break };
+                after = Some(last.id);
+                for ev in page
                     .iter()
-                    .filter(|e| !e.is_root())
                     .filter(|e| !printed.contains(&e.id) && show.allows(&e.event_type))
                 {
                     printer.print(ev);
@@ -884,9 +266,9 @@ async fn drive_scan(
             );
         }
         let fmt = parsed.unwrap_or(spiderfootplus_core::ExportFormat::Json);
-        if let Ok(rendered) = scanner.store.export(handle.id, fmt).await {
-            std::fs::write(path, rendered)?;
-            eprintln!("exported to {}", path.display());
+        match write_export(&scanner.store, handle.id, fmt, Some(path)).await {
+            Ok(()) => eprintln!("exported to {}", path.display()),
+            Err(e) => eprintln!("note: could not export to {}: {e:#}", path.display()),
         }
     }
     let events = handle
@@ -1080,9 +462,7 @@ async fn scan_quiet(
             .and_then(|e| e.to_str())
             .and_then(spiderfootplus_core::ExportFormat::parse)
             .unwrap_or(spiderfootplus_core::ExportFormat::Json);
-        if let Ok(rendered) = scanner.store.export(handle.id, fmt).await {
-            let _ = std::fs::write(path, rendered);
-        }
+        let _ = write_export(&scanner.store, handle.id, fmt, Some(path)).await;
     }
     let events = handle
         .events_stored
@@ -1432,7 +812,7 @@ fn uc_from_name(name: &str) -> UseCaseArg {
 fn modules_for(reg: &ModuleRegistry, uc: UseCaseArg) -> Vec<String> {
     match use_case_filter(uc) {
         Some(u) => reg.for_use_case(u),
-        None => reg.names().cloned().collect(),
+        None => reg.default_names(),
     }
 }
 
@@ -1544,6 +924,67 @@ fn parse_severity(s: &str) -> Result<String, String> {
     } else {
         Err("use critical, high, medium, low or info".into())
     }
+}
+
+/// "512 B", "3.4 MB", "1.2 GB".
+fn human_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = n as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{n} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Write a scan's export to `path`, or to stdout, as it is read from the
+/// database. Nothing is created when the export cannot start, and a file
+/// that could not be finished is removed rather than left looking whole.
+async fn write_export(
+    store: &Store,
+    scan: uuid::Uuid,
+    fmt: spiderfootplus_core::ExportFormat,
+    path: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut pieces = store.export_stream(scan, fmt);
+    let first = match pieces.recv().await {
+        Some(piece) => piece?,
+        None => String::new(),
+    };
+    let mut out: Box<dyn Write + Send> = match path {
+        Some(p) => Box::new(std::io::BufWriter::new(
+            std::fs::File::create(p).with_context(|| format!("creating {}", p.display()))?,
+        )),
+        None => Box::new(std::io::stdout()),
+    };
+    let rest = async {
+        out.write_all(first.as_bytes())?;
+        while let Some(piece) = pieces.recv().await {
+            out.write_all(piece?.as_bytes())?;
+        }
+        if path.is_none() {
+            out.write_all(b"\n")?;
+        }
+        out.flush()?;
+        anyhow::Ok(())
+    }
+    .await;
+    if let (Err(_), Some(p)) = (&rest, path) {
+        drop(out);
+        let _ = std::fs::remove_file(p);
+    }
+    rest
+}
+
+/// `scan --max-time`: how long a scan may run (`30m`, `2h`, `1h30m`).
+fn parse_max_time(s: &str) -> Result<std::time::Duration, String> {
+    watch::parse_interval(s).map_err(|e| e.to_string())
 }
 
 /// The worst finding at or above `min`, if any (for `scan --fail-on`).
@@ -2032,7 +1473,7 @@ async fn run() -> anyhow::Result<()> {
     let filter = if cli.verbose >= 3 {
         level.to_string()
     } else {
-        format!("{level},hickory_proto=error,hickory_resolver=error,rustls=error")
+        format!("{level},hickory_proto=error,hickory_net=error,hickory_resolver=error,rustls=error")
     };
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -2685,6 +2126,9 @@ async fn run() -> anyhow::Result<()> {
         Cmd::Templates { dir, json } => {
             let mut tpls = spiderfootplus_templates::bundled();
             if let Some(d) = dir {
+                if !d.exists() {
+                    anyhow::bail!("{} does not exist", d.display());
+                }
                 let (imported, report) = spiderfootplus_templates::import::import_dir(&d);
                 eprintln!(
                     "imported {} from {}, skipped {}",
@@ -2692,7 +2136,12 @@ async fn run() -> anyhow::Result<()> {
                     d.display(),
                     report.skipped.len()
                 );
-                tpls.extend(imported);
+                // Each file left out, and why: a template is never dropped
+                // without a reason.
+                for (file, why) in &report.skipped {
+                    eprintln!("  skipped {file}: {}", why.replace('\n', " "));
+                }
+                tpls = spiderfootplus_templates::with_extra(tpls, imported);
             }
             if json {
                 let rows: Vec<_> = tpls
@@ -3108,6 +2557,117 @@ async fn run() -> anyhow::Result<()> {
             }
             eprintln!("{} {scan_id}", ui::accent("deleted"));
         }
+        Cmd::Prune {
+            older_than,
+            keep,
+            dry_run,
+            yes,
+            no_vacuum,
+            json,
+        } => {
+            if cli.server.is_some() {
+                anyhow::bail!(
+                    "prune works on the local database, so it runs where the database is \
+                     (on a server, set retention_days in its configuration)"
+                );
+            }
+            let store = Store::open(&cfg.database).await?;
+            let before = chrono::Utc::now()
+                - chrono::Duration::from_std(older_than).context("--older-than is too long")?;
+            let listed = store.prunable(before, keep).await?;
+            let events: i64 = listed.iter().map(|r| r.event_count).sum();
+            let as_json =
+                |scans: &[spiderfootplus_core::store::ScanRecord]| -> Vec<serde_json::Value> {
+                    scans
+                        .iter()
+                        .map(|r| {
+                            serde_json::json!({
+                                "id": r.id, "target": r.target, "created": r.created,
+                                "status": r.status, "event_count": r.event_count,
+                            })
+                        })
+                        .collect()
+                };
+            if listed.is_empty() {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({ "deleted": [], "dry_run": dry_run })
+                    );
+                } else {
+                    eprintln!(
+                        "nothing to delete: no ended scan is older than {} beyond the {keep} \
+                         newest of its target",
+                        watch::human(older_than)
+                    );
+                }
+                return Ok(());
+            }
+            if !json {
+                for r in &listed {
+                    println!(
+                        "{}  {}  {}  {} events",
+                        &r.id.to_string()[..8],
+                        r.created.format("%Y-%m-%d"),
+                        r.target,
+                        r.event_count
+                    );
+                }
+            }
+            let what = format!("{} scans ({events} events)", listed.len());
+            if dry_run {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({ "deleted": as_json(&listed), "dry_run": true })
+                    );
+                } else {
+                    eprintln!("would delete {what}; run without --dry-run to delete them");
+                }
+                return Ok(());
+            }
+            if !yes && !confirm(&format!("delete {what}? This cannot be undone.")) {
+                eprintln!("cancelled");
+                return Ok(());
+            }
+            let size_before = store.size_bytes().await.unwrap_or(0);
+            let gone = store.prune(before, keep).await?;
+            let mut shrunk = false;
+            if !no_vacuum {
+                match store.vacuum().await {
+                    Ok(()) => shrunk = true,
+                    Err(e) => eprintln!(
+                        "note: the scans are deleted, but the database file was not shrunk \
+                         ({e:#}); its free space is reused by later scans"
+                    ),
+                }
+            }
+            let size_after = store.size_bytes().await.unwrap_or(0);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "deleted": as_json(&gone), "dry_run": false,
+                        "database_bytes_before": size_before, "database_bytes_after": size_after,
+                    })
+                );
+            } else {
+                let size = if shrunk {
+                    format!(
+                        "; database {} → {}",
+                        human_bytes(size_before),
+                        human_bytes(size_after)
+                    )
+                } else {
+                    String::new()
+                };
+                eprintln!(
+                    "{} {} scans ({events} events){size}",
+                    ui::accent("deleted"),
+                    gone.len()
+                );
+            }
+        }
         Cmd::Correlate { scan_id } => {
             if cli.server.is_some() {
                 anyhow::bail!(
@@ -3137,13 +2697,9 @@ async fn run() -> anyhow::Result<()> {
             let scans = Scans::open(&cfg, cli.server.as_deref(), cli.token.clone()).await?;
             let scan_id = scans.get(&scan_id).await?;
             let store = scans.store;
-            let rendered = store.export(scan_id, fmt).await?;
-            match out {
-                Some(path) => {
-                    std::fs::write(&path, rendered)?;
-                    eprintln!("wrote {}", path.display());
-                }
-                None => println!("{rendered}"),
+            write_export(&store, scan_id, fmt, out.as_deref()).await?;
+            if let Some(path) = out {
+                eprintln!("wrote {}", path.display());
             }
         }
         Cmd::Try {
@@ -3210,6 +2766,7 @@ async fn run() -> anyhow::Result<()> {
             name,
             stream,
             jobs,
+            max_time,
             strict,
             push,
             fail_on,
@@ -3261,6 +2818,11 @@ async fn run() -> anyhow::Result<()> {
                 if fail_on.is_some() {
                     anyhow::bail!("--fail-on works on local scans only; drop --server");
                 }
+                if max_time.is_some() {
+                    anyhow::bail!(
+                        "--max-time works on local scans only; on a server, set max_scan_secs                          in its configuration"
+                    );
+                }
                 for (i, t) in raw_targets.iter().enumerate() {
                     let target = classify_target(t, as_kind)?;
                     let started = std::time::Instant::now();
@@ -3287,6 +2849,9 @@ async fn run() -> anyhow::Result<()> {
             }
 
             // Local mode: one registry + store + scanner, reused for every target.
+            if let Some(limit) = max_time {
+                cfg.max_scan_secs = limit.as_secs();
+            }
             apply_scope(&mut cfg, &skip, &only)?;
             if !cfg.scope.is_empty() {
                 // Fail before the first scan if --skip covers any target.

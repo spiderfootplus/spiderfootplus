@@ -5,6 +5,7 @@ info:
   tags: [exposure, config]
 http:
   - method: GET
+    redirects: true
     path: ["/.env", "/.env.local", "/.env.production"]
     stop-at-first-match: true
     matchers-condition: and

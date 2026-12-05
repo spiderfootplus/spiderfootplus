@@ -20,6 +20,20 @@ pub struct GlobalConfig {
     pub module_concurrency: usize,
     /// Depth of the event bus modules emit into before back-pressure kicks in.
     pub queue_depth: usize,
+    /// Memory, in MiB, that events waiting for modules may hold. Past it,
+    /// waiting events are kept in the database only and read back when their
+    /// turn comes. 0 means no limit.
+    pub queue_memory_mb: usize,
+    /// Longest one module may work on one event, in seconds. A handler that
+    /// runs longer is abandoned and logged as an error; what it had already
+    /// reported is kept. 0 means no limit.
+    pub handler_timeout_secs: u64,
+    /// Longest a scan may run, in seconds. It then stops with what it has,
+    /// like a scan stopped by hand. 0 means no limit.
+    pub max_scan_secs: u64,
+    /// `serve` deletes ended scans older than this many days, always keeping
+    /// the newest scan of each target. 0 keeps everything.
+    pub retention_days: u64,
     pub http_timeout_secs: u64,
     /// HTTP requests in flight to one host at once, across every module.
     pub per_host_limit: usize,
@@ -98,6 +112,10 @@ impl Default for GlobalConfig {
             max_concurrency: 64,
             module_concurrency: crate::module::DEFAULT_MODULE_CONCURRENCY,
             queue_depth: 10_000,
+            queue_memory_mb: 256,
+            handler_timeout_secs: 1800,
+            max_scan_secs: 0,
+            retention_days: 0,
             http_timeout_secs: 20,
             per_host_limit: 4,
             http_retries: 2,
@@ -118,7 +136,8 @@ impl GlobalConfig {
     /// Env form: `SPIDERFOOTPLUS_API_KEY_SHODAN=...`, `SPIDERFOOTPLUS_DATABASE=...`, `SPIDERFOOTPLUS_PROXY=...`.
     pub fn load(path: Option<&std::path::Path>) -> anyhow::Result<Self> {
         let mut cfg = match path {
-            Some(p) if p.exists() => serde_yaml::from_str(&std::fs::read_to_string(p)?)?,
+            Some(p) if p.exists() => crate::yaml::from_str(&std::fs::read_to_string(p)?)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?,
             _ => Self::default(),
         };
         for (k, v) in std::env::vars() {
@@ -135,6 +154,18 @@ impl GlobalConfig {
             } else if k == "SPIDERFOOTPLUS_MODULE_CONCURRENCY" {
                 if let Ok(n) = v.parse() {
                     cfg.module_concurrency = n;
+                }
+            } else if k == "SPIDERFOOTPLUS_HANDLER_TIMEOUT" {
+                if let Ok(n) = v.parse() {
+                    cfg.handler_timeout_secs = n;
+                }
+            } else if k == "SPIDERFOOTPLUS_MAX_TIME" {
+                if let Ok(n) = v.parse() {
+                    cfg.max_scan_secs = n;
+                }
+            } else if k == "SPIDERFOOTPLUS_RETENTION_DAYS" {
+                if let Ok(n) = v.parse() {
+                    cfg.retention_days = n;
                 }
             } else if k == "SPIDERFOOTPLUS_LEGACY_MODULES" {
                 cfg.legacy_modules_dir = Some(PathBuf::from(v));
@@ -171,7 +202,7 @@ mod tests {
     #[test]
     fn the_starter_config_parses_and_keeps_the_defaults() {
         let starter = include_str!(env!("SFP_EXAMPLE_CONFIG"));
-        let cfg: GlobalConfig = serde_yaml::from_str(starter).expect("starter config parses");
+        let cfg: GlobalConfig = crate::yaml::from_str(starter).expect("starter config parses");
         let def = GlobalConfig::default();
         assert_eq!(cfg.database, def.database);
         assert_eq!(cfg.max_concurrency, def.max_concurrency);
@@ -179,6 +210,10 @@ mod tests {
         assert_eq!(cfg.module_concurrency, def.module_concurrency);
         assert_eq!(cfg.per_host_limit, def.per_host_limit);
         assert_eq!(cfg.http_retries, def.http_retries);
+        assert_eq!(cfg.handler_timeout_secs, def.handler_timeout_secs);
+        assert_eq!(cfg.max_scan_secs, def.max_scan_secs);
+        assert_eq!(cfg.queue_memory_mb, def.queue_memory_mb);
+        assert_eq!(cfg.retention_days, def.retention_days);
         assert!(cfg.modules.is_empty());
         assert!(cfg.api_keys.is_empty());
         assert!(cfg.legacy_modules_dir.is_none());

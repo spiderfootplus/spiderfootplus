@@ -159,7 +159,29 @@ jobs:
           # A crate is packaged from its own folder; copy in the repository
           # files it embeds (data/, correlations/, the starter config).
           python3 scripts/vendor-crate-data.py
-          cargo publish --workspace --locked --allow-dirty
+          version="${GITHUB_REF_NAME#v}"
+          ua="spiderfootplus-release (+https://github.com/spiderfootplus/spiderfootplus)"
+          published() {
+            curl -fsS -o /dev/null -A "$ua" "https://crates.io/api/v1/crates/$1/$version" 2>/dev/null
+          }
+          # In dependency order, one at a time, so a re-run of this job picks
+          # up where a failed one stopped instead of failing on the crates
+          # that already went up. crates.io rate-limits brand-new crates
+          # (HTTP 429), hence the waits.
+          for crate in spiderfootplus-core spiderfootplus-templates spiderfootplus-modules \
+                       spiderfootplus-api spiderfootplus-python spiderfootplus; do
+            attempt=1
+            until published "$crate" || cargo publish -p "$crate" --locked --allow-dirty; do
+              if [ "$attempt" -ge 4 ]; then
+                echo "::error::could not publish $crate $version"
+                exit 1
+              fi
+              echo "::warning::publishing $crate failed (attempt $attempt); retrying in 5 minutes"
+              attempt=$((attempt + 1))
+              sleep 300
+            done
+            echo "$crate $version is on crates.io"
+          done
 
   # brew install spiderfootplus/tap/spiderfootplus and
   # scoop install spiderfootplus/spiderfootplus. Each repository takes a

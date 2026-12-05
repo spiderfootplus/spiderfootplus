@@ -1,0 +1,99 @@
+{
+ "results": [
+  {
+   "task": {
+    "visibility": "public",
+    "method": "manual",
+    "domain": "example.com",
+    "apexDomain": "example.com",
+    "time": "2026-12-05T11:04:05.308Z",
+    "url": "http://example.com/"
+   },
+   "page": {
+    "domain": "example.com",
+    "apexDomain": "example.com",
+    "ip": "104.20.23.154",
+    "asn": "AS13335",
+    "asnname": "CLOUDFLARENET - Cloudflare, Inc., US",
+    "server": "cloudflare",
+    "url": "https://example.com/",
+    "status": "200",
+    "title": "Example Domain"
+   },
+   "_id": "01a245e0-0745-7109-92ac-17509cc2d3de",
+   "result": "https://urlscan.io/api/v1/result/01a245e0-0745-7109-92ac-17509cc2d3de/"
+  },
+  {
+   "task": {
+    "visibility": "public",
+    "method": "manual",
+    "domain": "example.com",
+    "apexDomain": "example.com",
+    "time": "2026-12-05T11:03:42.348Z",
+    "url": "http://example.com/"
+   },
+   "page": {
+    "domain": "example.com",
+    "apexDomain": "example.com",
+    "ip": "172.66.147.243",
+    "asn": "AS13335",
+    "asnname": "CLOUDFLARENET - Cloudflare, Inc., US",
+    "server": "cloudflare",
+    "url": "https://example.com/",
+    "status": "200",
+    "title": "Example Domain"
+   },
+   "_id": "01a245df-ae59-70fe-97ab-6daa9fd83db8",
+   "result": "https://urlscan.io/api/v1/result/01a245df-ae59-70fe-97ab-6daa9fd83db8/"
+  },
+  {
+   "task": {
+    "visibility": "public",
+    "method": "api",
+    "domain": "www.example.com",
+    "apexDomain": "example.com",
+    "time": "2026-12-05T07:43:29.741Z",
+    "url": "http://www.example.com/"
+   },
+   "page": {
+    "domain": "www.example.com",
+    "apexDomain": "example.com",
+    "ip": "104.20.23.154",
+    "asn": "AS13335",
+    "asnname": "CLOUDFLARENET - Cloudflare, Inc., US",
+    "server": "cloudflare",
+    "url": "https://www.example.com/",
+    "status": "200",
+    "title": "Example Domain"
+   },
+   "_id": "01a24528-6143-778a-9892-55702e8fae4d",
+   "result": "https://urlscan.io/api/v1/result/01a24528-6143-778a-9892-55702e8fae4d/"
+  },
+  {
+   "task": {
+    "visibility": "public",
+    "method": "api",
+    "domain": "www.example.com",
+    "apexDomain": "example.com",
+    "time": "2026-12-05T06:30:36.342Z",
+    "url": "http://www.example.com/"
+   },
+   "page": {
+    "domain": "www.example.com",
+    "apexDomain": "example.com",
+    "ip": "2606:4700:10::6814:179a",
+    "asn": "AS13335",
+    "asnname": "CLOUDFLARENET - Cloudflare, Inc., US",
+    "server": "cloudflare",
+    "url": "https://www.example.com/",
+    "status": "200",
+    "title": "Example Domain"
+   },
+   "_id": "01a244e5-9557-7493-92b2-8873536d421d",
+   "result": "https://urlscan.io/api/v1/result/01a244e5-9557-7493-92b2-8873536d421d/"
+  }
+ ],
+ "total": 2044,
+ "took": 19,
+ "has_more": false
+}

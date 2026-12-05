@@ -1,0 +1,10 @@
+{
+ "domain": "example.com",
+ "subdomains": [
+  "www",
+  "*.dev",
+  "api.staging",
+  "mail"
+ ],
+ "count": 4
+}

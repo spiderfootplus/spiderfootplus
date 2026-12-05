@@ -1,12 +1,9 @@
 //! Domain DNS posture: MX, NS, TXT/SPF, DMARC, CAA, SOA. Identifies mail and
 //! DNS providers and flags missing email-security records.
 
+use crate::dns::{Dns, RecordType, Setup};
 use crate::module_meta;
 use async_trait::async_trait;
-use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig, ResolverOpts};
-use hickory_resolver::error::ResolveErrorKind;
-use hickory_resolver::proto::rr::RecordType;
-use hickory_resolver::TokioAsyncResolver;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -14,7 +11,7 @@ use tokio::sync::OnceCell;
 
 pub struct DnsRecords {
     meta: ModuleMeta,
-    resolver: Arc<OnceCell<TokioAsyncResolver>>,
+    resolver: Arc<OnceCell<Dns>>,
     servers: Vec<IpAddr>,
     port: u16,
     timeout: std::time::Duration,
@@ -53,15 +50,15 @@ impl DnsRecords {
         }
     }
 
-    async fn resolver(&self) -> &TokioAsyncResolver {
+    async fn resolver(&self) -> &Dns {
         self.resolver
             .get_or_init(|| async {
-                let group = NameServerConfigGroup::from_ips_clear(&self.servers, self.port, true);
-                let cfg = ResolverConfig::from_parts(None, vec![], group);
-                let mut opts = ResolverOpts::default();
-                opts.timeout = self.timeout;
-                opts.attempts = 2;
-                TokioAsyncResolver::tokio(cfg, opts)
+                Dns::new(
+                    Setup::new(self.servers.clone())
+                        .port(self.port)
+                        .timeout(self.timeout)
+                        .attempts(2),
+                )
             })
             .await
     }
@@ -70,13 +67,7 @@ impl DnsRecords {
     /// none exist; `Err` means we could not get an answer (timeout, refused,
     /// SERVFAIL), so nothing may be concluded about the record.
     async fn records(&self, name: &str, rt: RecordType) -> Result<Vec<String>, String> {
-        match self.resolver().await.lookup(name, rt).await {
-            Ok(l) => Ok(l.iter().map(|r| r.to_string()).collect()),
-            Err(e) => match e.kind() {
-                ResolveErrorKind::NoRecordsFound { .. } => Ok(vec![]),
-                _ => Err(e.to_string()),
-            },
-        }
+        crate::dns::or_none(self.resolver().await.records(name, rt).await)
     }
 }
 

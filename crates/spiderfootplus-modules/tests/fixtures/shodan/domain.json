@@ -1,0 +1,71 @@
+{
+ "domain": "example.com",
+ "tags": [
+  "dmarc",
+  "ipv6",
+  "spf"
+ ],
+ "subdomains": [
+  "_dmarc",
+  "k2._domainkey",
+  "www"
+ ],
+ "data": [
+  {
+   "subdomain": "",
+   "type": "A",
+   "options": {
+    "ttl": 300
+   },
+   "value": "104.20.23.154",
+   "last_seen": "2026-12-05T14:56:18.285000"
+  },
+  {
+   "subdomain": "",
+   "type": "A",
+   "options": {
+    "ttl": 300
+   },
+   "value": "172.66.147.243",
+   "last_seen": "2026-12-05T14:56:18.285000"
+  },
+  {
+   "subdomain": "",
+   "type": "AAAA",
+   "options": {
+    "ttl": 300
+   },
+   "value": "2606:4700:10::6814:179a",
+   "last_seen": "2026-12-05T14:54:00.455000"
+  },
+  {
+   "subdomain": "",
+   "type": "AAAA",
+   "options": {
+    "ttl": 300
+   },
+   "value": "2606:4700:10::ac42:93f3",
+   "last_seen": "2026-12-05T14:54:00.455000"
+  },
+  {
+   "subdomain": "",
+   "type": "MX",
+   "options": {
+    "priority": 0,
+    "ttl": 300
+   },
+   "value": "",
+   "last_seen": "2026-12-02T17:39:38.913000"
+  },
+  {
+   "subdomain": "",
+   "type": "NS",
+   "options": {
+    "ttl": 84607
+   },
+   "value": "elliott.ns.cloudflare.com",
+   "last_seen": "2026-12-02T08:44:32.574000"
+  }
+ ],
+ "more": false
+}

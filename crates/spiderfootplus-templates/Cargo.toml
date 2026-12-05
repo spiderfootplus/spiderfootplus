@@ -14,9 +14,16 @@ tokio.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 regex.workspace = true
 once_cell.workspace = true
 reqwest.workspace = true
+# Hash and encoding functions of the matcher expression language.
+sha2.workspace = true
+hex.workspace = true
+md-5 = "0.10"
+
+[dev-dependencies]
+# A seeded generator for the property tests.
+rand = "0.8"

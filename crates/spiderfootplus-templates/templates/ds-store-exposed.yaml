@@ -5,6 +5,7 @@ info:
   tags: [exposure, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/.DS_Store"]
     matchers-condition: and
     matchers:

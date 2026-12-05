@@ -5,13 +5,18 @@ info:
   tags: [exposure, api, swagger]
 http:
   - method: GET
+    redirects: true
     path: ["/swagger.json", "/openapi.json", "/v2/api-docs", "/api-docs", "/swagger-ui.html"]
     stop-at-first-match: true
     matchers-condition: and
     matchers:
       - type: status
         status: [200]
-      - type: word
+      # The version field of a schema document, or the Swagger UI's own
+      # script. The bare word "swagger" also appears in any error page that
+      # repeats the requested path.
+      - type: regex
         part: body
-        words: ["swagger", "openapi", "\"paths\":"]
-        case_insensitive: true
+        regex:
+          - '"(swagger|openapi)"\s*:\s*"\d'
+          - 'swagger-ui-bundle|SwaggerUIBundle|id="swagger-ui"'

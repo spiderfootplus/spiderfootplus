@@ -15,9 +15,14 @@ struct Session {
 
 impl Session {
     fn start() -> Self {
+        // The tests run on threads of one process and can start within the
+        // same tick of the clock, so the time alone does not make the name
+        // unique: two tests would then share a database.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let db = std::env::temp_dir().join(format!(
-            "spiderfootplus-mcp-test-{}-{}.db",
+            "spiderfootplus-mcp-test-{}-{}-{}.db",
             std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()

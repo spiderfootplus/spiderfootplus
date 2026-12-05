@@ -9,6 +9,7 @@ info:
   tags: [exposure, eureka, microservices, misconfig, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/eureka/apps"]
     matchers-condition: and
     matchers:

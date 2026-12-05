@@ -1,0 +1,19 @@
+{
+ "domain": "example.com",
+ "hosts": [
+  "www.example.com",
+  "api.example.com",
+  "shop.example.com"
+ ],
+ "message": "",
+ "metadata": {
+  "all_results_count": 3,
+  "available_results_for_user": 3,
+  "domain": "example.com",
+  "last_scanned": 1764892800,
+  "max_results_for_user": 3,
+  "timestamp": 1764950000,
+  "user_tier": "free"
+ },
+ "status": 200
+}

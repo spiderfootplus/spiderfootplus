@@ -9,6 +9,7 @@ info:
   tags: [exposure, jupyter, rce, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/tree", "/lab"]
     matchers-condition: and
     matchers:

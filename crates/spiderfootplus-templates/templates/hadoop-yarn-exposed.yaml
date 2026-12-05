@@ -9,6 +9,7 @@ info:
   tags: [exposure, hadoop, yarn, bigdata, misconfig, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/ws/v1/cluster/info"]
     matchers-condition: and
     matchers:

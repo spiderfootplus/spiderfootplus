@@ -11,10 +11,10 @@ spiderfootplus providers --category dns  # by category
 
 ## At a glance
 
-- **74** providers tracked
-- Status: 68 alive · 4 degraded · 2 dead
-- Access: 12 free · 40 freemium · 20 paid-only
-- Free tier or trial today: 50 yes · 10 limited · 14 no
+- **75** providers tracked
+- Status: 69 alive · 4 degraded · 2 dead
+- Access: 12 free · 41 freemium · 20 paid-only
+- Free tier or trial today: 51 yes · 10 limited · 14 no
 
 **Legend** — *access*: `free` usable at no cost · `freemium` free tier/trial then paid · `paid` paid only · `none` unusable. *status*: `alive` · `degraded` (works but needs porting/attention) · `dead` (retire).
 
@@ -24,8 +24,8 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [FullHunt](https://fullhunt.io/) | alive | freemium | yes | Free tier with monthly quota. |
-| [LeakIX](https://leakix.net/) | alive | freemium | yes | Free API key; paid for full fields. |
+| [FullHunt](https://fullhunt.io/) | alive | freemium | yes | Free tier with monthly quota. Native module `fullhunt`. |
+| [LeakIX](https://leakix.net/) | alive | freemium | yes | Free API key; paid for full fields. Native module `leakix`. |
 
 ### Blockchain
 
@@ -70,7 +70,7 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [SecurityTrails](https://securitytrails.com/) | alive | freemium | limited | Free tier tightened (~50/mo); paid above. |
+| [SecurityTrails](https://securitytrails.com/) | alive | freemium | limited | Free tier tightened (~50/mo); paid above. Native module `securitytrails`. |
 
 ### DNS / domain tools
 
@@ -112,7 +112,7 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [Hunter](https://hunter.io/) | alive | freemium | yes | Free plan 50 credits/mo; paid above. |
+| [Hunter](https://hunter.io/) | alive | freemium | yes | Free plan 50 credits/mo; paid above. Native module `hunter`. |
 | [Snov.io](https://snov.io/) | alive | freemium | yes | Free trial credits then paid. |
 
 ### Email reputation
@@ -145,7 +145,7 @@ spiderfootplus providers --category dns  # by category
 | --- | --- | --- | --- | --- |
 | [Censys](https://search.censys.io/) | degraded | freemium | limited | Migrated to the Censys Platform API in 2024; legacy Search API deprecated. Free tier is small and rate-limited — module needs porting to the new API. |
 | [Onyphe](https://www.onyphe.io/) | alive | freemium | limited | Free tier exists but was tightened; heavy use is paid. |
-| [Shodan](https://www.shodan.io/) | alive | paid | no | One-time paid membership unlocks the API; free lookups are minimal. |
+| [Shodan](https://www.shodan.io/) | alive | paid | no | One-time paid membership unlocks the API; free lookups are minimal. Native module `shodan`. |
 
 ### IP / fraud
 
@@ -174,7 +174,7 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [AbuseIPDB](https://www.abuseipdb.com/) | alive | freemium | yes | Free tier 1k checks/day with an account. |
+| [AbuseIPDB](https://www.abuseipdb.com/) | alive | freemium | yes | Free tier 1k checks/day with an account. Native module `abuseipdb`. |
 | [FraudGuard](https://fraudguard.io/) | alive | freemium | yes | Free tier 1k/mo. |
 | [GreyNoise](https://greynoise.io/) | alive | freemium | limited | Enterprise API is paid; Community API is free (see greynoise_community). |
 | [GreyNoise Community](https://greynoise.io/) | alive | free | yes | Free community endpoint, rate-limited. |
@@ -275,7 +275,7 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [ProjectDiscovery Chaos](https://chaos.projectdiscovery.io/) | alive | free | yes | Free API key for the public subdomain dataset. |
+| [ProjectDiscovery Chaos](https://chaos.projectdiscovery.io/) | alive | free | yes | Free API key for the public subdomain dataset. Native module `projectdiscovery`. |
 
 ### Technology fingerprint
 
@@ -288,11 +288,11 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [AlienVault OTX](https://otx.alienvault.com/) | alive | free | yes | Free with an account. |
+| [AlienVault OTX](https://otx.alienvault.com/) | alive | free | yes | Free with an account. Native module `alienvault`. |
 | [CIRCL](https://www.circl.lu/) | alive | free | yes | Free for research (CVE/BGP/passive DNS/SSL). |
 | [IBM X-Force Exchange](https://exchange.xforce.ibmcloud.com/) | alive | freemium | yes | Free tier with an account. |
 | [Pulsedive](https://pulsedive.com/) | alive | freemium | yes | Free tier then paid. |
-| [VirusTotal](https://www.virustotal.com/) | alive | freemium | yes | Free public API v3 (4 req/min). Legacy v2 module must move to v3. |
+| [VirusTotal](https://www.virustotal.com/) | alive | freemium | yes | Free public API v3 (4 requests a minute, 500 a day). Native module `virustotal`; the legacy module uses v3 too. |
 | [abuse.ch](https://abuse.ch/) | alive | free | yes | Free, but now requires an Auth-Key (free account) since 2024. |
 
 ### Torrent intel
@@ -306,6 +306,7 @@ spiderfootplus providers --category dns  # by category
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
 | [Google Safe Browsing](https://developers.google.com/safe-browsing) | alive | free | yes | Free Lookup API with a key. |
+| [urlscan.io](https://urlscan.io/) | alive | freemium | yes | Search answers without a key (checked 2026-12-05); a free account key raises the quota. Native module `urlscan`. |
 
 ### WHOIS
 

@@ -9,6 +9,11 @@ import { loadServerPanel, loadTokens, CALLER_WORDS } from "./server.js";
 
 const main = $("#main");
 let scans = [];
+// The list shows the newest scans and asks for older ones a page at a time, so
+// a server with years of scans still opens at once.
+const SCAN_PAGE = 100;
+let scanLimit = SCAN_PAGE;
+let scanTotal = 0;
 
 // ---- routing --------------------------------------------------------------------
 
@@ -66,8 +71,8 @@ function renderScans() {
     mount($("#scans"), html`<div class="empty"><b>No scans yet</b>${readOnly() ? "None on this server so far." : "Start one with New scan."}</div>`);
     return;
   }
-  mount(
-    $("#scans"),
+  const older = scanTotal - scans.length;
+  mount($("#scans"), [
     rows.length
       ? rows.map(
           (s) => html`<a class="scanitem" href="#/scan/${s.id}" data-id="${s.id}" title="${s.target}">
@@ -76,8 +81,16 @@ function renderScans() {
               <span class="grow"></span><span>${fmt(s.event_count)} ev</span><span>${ago(s.created)}</span></span>
           </a>`
         )
-      : html`<div class="empty">No scan matches.</div>`
-  );
+      : html`<div class="empty">${older > 0 && q ? "No match in the scans loaded so far." : "No scan matches."}</div>`,
+    older > 0
+      ? html`<button class="btn sm ghost scans-more" id="scans-more" type="button">Show older scans <span class="muted">${fmt(older)} more</span></button>`
+      : "",
+  ]);
+  $("#scans-more")?.addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    scanLimit += SCAN_PAGE;
+    await refreshScans();
+  });
   markActive();
 }
 
@@ -86,13 +99,19 @@ export async function refreshScans() {
   const before = scansLoaded && connOk ? new Map(scans.map((s) => [s.id, s.status])) : null;
   let ok = false;
   try {
-    scans = await api("/scans");
+    const res = await api("/scans?limit=" + scanLimit, { raw: true });
+    scans = await res.json();
     scans.sort((a, b) => new Date(b.created) - new Date(a.created));
+    // An older server sends every scan and no count.
+    scanTotal = Math.max(Number(res.headers.get("X-Total-Count")) || 0, scans.length);
     ok = true;
     setConn(true);
   } catch (e) {
     setConn(false, e.message);
-    if (e.status === 401) scans = [];
+    if (e.status === 401) {
+      scans = [];
+      scanTotal = 0;
+    }
   }
   renderScans();
   if (before && ok) announceChanges(before);

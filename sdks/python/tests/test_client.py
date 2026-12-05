@@ -47,6 +47,8 @@ class Fake(BaseHTTPRequestHandler):
             return self._send(200, {"name": "spiderfootplus", "version": "0.7.0"})
         if p == "/api/scans" and method == "POST":
             return self._send(201, {"id": "s1", "status": "RUNNING"})
+        if p == "/api/scans" and method == "GET":
+            return self._send(200, [{"id": "s1", "status": "FINISHED"}])
         if p == "/api/scans/s1":
             Fake.polls += 1
             return self._send(200, {"id": "s1", "status": "FINISHED" if Fake.polls >= 3 else "RUNNING"})
@@ -136,6 +138,17 @@ class ClientTest(unittest.TestCase):
     def test_events_drops_unset_query_params(self):
         self.c.events("s1")
         self.assertNotIn("type", Fake.seen[-1][2])
+        self.assertNotIn("after", Fake.seen[-1][2])
+
+    def test_events_sends_the_cursor(self):
+        self.c.events("s1", limit=2, after="1")
+        self.assertEqual(Fake.seen[-1][2]["after"], "1")
+
+    def test_scans_pages_only_when_asked(self):
+        self.assertEqual(self.c.scans()[0]["id"], "s1")
+        self.assertEqual(Fake.seen[-1][2], {})
+        self.c.scans(limit=50, offset=100)
+        self.assertEqual(Fake.seen[-1][2], {"limit": "50", "offset": "100"})
 
     def test_export_returns_bytes(self):
         self.assertEqual(self.c.export("s1", "csv"), b"id,type\n")

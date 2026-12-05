@@ -34,7 +34,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-All three must pass. Please also:
+All three must pass. If you changed the web UI, also run its checks (Node 20
+or newer; the second needs Chrome, Edge or Chromium):
+
+```sh
+node --test crates/spiderfootplus-api/tests/ui/lint.test.mjs crates/spiderfootplus-api/tests/ui/lib.test.mjs
+cargo build -p spiderfootplus && node crates/spiderfootplus-api/tests/ui/smoke.mjs
+```
+
+Please also:
 
 - Keep changes focused; one logical change per PR.
 - Add or update tests for new behaviour.

@@ -6,6 +6,7 @@ info:
   tags: [exposure, panel, kibana, monitoring]
 http:
   - method: GET
+    redirects: true
     path: ["/app/kibana", "/"]
     matchers-condition: and
     matchers:

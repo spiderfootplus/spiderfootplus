@@ -1,9 +1,17 @@
 //! Template execution against one base URL.
+//!
+//! Every request goes to the scan target through the shared HTTP client, so
+//! the proxy, the scope and the per-host limit apply. A request that would
+//! leave the target, or whose placeholders cannot be filled in, is not sent.
 
+use crate::dsl::{self, Value};
 use crate::model::*;
+use once_cell::sync::Lazy;
 use regex::Regex;
 use spiderfootplus_core::http::{HttpClient, Response};
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Mutex;
 
 #[derive(Debug, Clone)]
 pub struct Hit {
@@ -12,188 +20,713 @@ pub struct Hit {
     pub severity: Severity,
     pub matched_url: String,
     pub extracted: BTreeMap<String, Vec<String>>,
+    /// Names of the named matchers that passed.
+    pub matchers: Vec<String>,
 }
 
 /// Run one template against `base` (e.g. "https://host"). Returns a hit per
 /// request that fires. Network errors are swallowed (returns no hit).
 pub async fn run(tpl: &Template, base: &str, http: &HttpClient) -> Vec<Hit> {
+    let Some(target) = Target::parse(base) else {
+        return Vec::new();
+    };
+    let mut vars = target.vars();
+    // Template variables, each after the ones it uses.
+    for name in variable_order(&tpl.variables).unwrap_or_default() {
+        let view = View {
+            vars: &vars,
+            answers: &[],
+        };
+        if let Some(value) = fill(&tpl.variables[name], &view) {
+            vars.insert(name.to_string(), value);
+        }
+    }
     let mut hits = Vec::new();
     for req in &tpl.requests {
-        for raw_path in &req.path {
-            let url = build_url(base, raw_path);
-            let mut builder = http.raw().request(method(&req.method), &url);
-            for (k, v) in &req.headers {
-                builder = builder.header(k.as_str(), v.as_str());
-            }
-            if let Some(b) = &req.body {
-                builder = builder.body(b.clone());
-            }
-            let resp = match http.send(builder).await {
-                Ok(r) => r,
-                Err(_) => continue,
-            };
-            if matches(req, &resp) {
-                let extracted = extract(req, &resp);
-                hits.push(Hit {
-                    template_id: tpl.id.clone(),
-                    name: tpl.info.name.clone(),
-                    severity: tpl.info.severity,
-                    matched_url: resp.final_url.clone(),
-                    extracted,
-                });
-                if req.stop_at_first_match {
-                    break;
-                }
-            }
+        let got = run_block(tpl, req, &target, &mut vars, http).await;
+        let fired = !got.is_empty();
+        hits.extend(got);
+        if fired && tpl.stop_at_first_match {
+            break;
         }
     }
     hits
 }
 
-fn method(m: &str) -> reqwest::Method {
-    m.parse().unwrap_or(reqwest::Method::GET)
+// ---- the target -------------------------------------------------------------
+
+/// The base URL a template runs against.
+struct Target {
+    /// As given, without a trailing slash.
+    base: String,
+    url: reqwest::Url,
+}
+
+impl Target {
+    fn parse(base: &str) -> Option<Self> {
+        let base = base.trim_end_matches('/');
+        let url = reqwest::Url::parse(base).ok()?;
+        if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+            return None;
+        }
+        Some(Self {
+            base: base.to_string(),
+            url,
+        })
+    }
+
+    /// `host`, or `host:port` when the port is not the scheme's own.
+    fn hostname(&self) -> String {
+        let host = self.url.host_str().unwrap_or_default();
+        match self.url.port() {
+            Some(p) => format!("{host}:{p}"),
+            None => host.to_string(),
+        }
+    }
+
+    fn vars(&self) -> BTreeMap<String, String> {
+        let host = self.url.host_str().unwrap_or_default().to_string();
+        let root = format!("{}://{}", self.url.scheme(), self.hostname());
+        let port = self.url.port_or_known_default().unwrap_or(80).to_string();
+        [
+            ("BaseURL", self.base.clone()),
+            ("RootURL", root),
+            ("Hostname", self.hostname()),
+            ("Host", host.clone()),
+            ("FQDN", host),
+            ("Port", port),
+            ("Path", self.url.path().trim_end_matches('/').to_string()),
+            ("Scheme", self.url.scheme().to_string()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect()
+    }
+
+    /// The URL for a request target (a path, or a whole URL built from
+    /// `{{BaseURL}}`). `None` when it is not on the scan target.
+    fn url(&self, target: &str) -> Option<reqwest::Url> {
+        let text = build_url(&self.base, target);
+        let url = reqwest::Url::parse(&text).ok()?;
+        let same = url.scheme() == self.url.scheme()
+            && url.host_str() == self.url.host_str()
+            && url.port_or_known_default() == self.url.port_or_known_default();
+        same.then_some(url)
+    }
 }
 
 fn build_url(base: &str, path: &str) -> String {
-    let base = base.trim_end_matches('/');
-    let p = path
-        .replace("{{BaseURL}}", base)
-        .replace("{{Hostname}}", base);
-    if p.starts_with("http://") || p.starts_with("https://") {
-        p
-    } else if let Some(rest) = p.strip_prefix('/') {
+    if path.starts_with("http://") || path.starts_with("https://") {
+        path.to_string()
+    } else if let Some(rest) = path.strip_prefix('/') {
         format!("{base}/{rest}")
-    } else if p.is_empty() {
+    } else if path.is_empty() {
         base.to_string()
     } else {
-        format!("{base}/{p}")
+        format!("{base}/{path}")
     }
 }
 
-fn part_text(part: &str, resp: &Response) -> String {
-    match part {
-        "header" | "headers" => resp
-            .headers
-            .iter()
-            .map(|(k, v)| format!("{k}: {v}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        "status" => resp.status.to_string(),
-        "all" | "raw" => {
-            let h: String = resp
+// ---- what a matcher can read ------------------------------------------------
+
+/// The values in reach while one request block runs: the target's and the
+/// template's variables, what extractors found, and the answers so far
+/// (each with its 1-based position in the block).
+struct View<'a> {
+    vars: &'a BTreeMap<String, String>,
+    answers: &'a [(usize, Response)],
+}
+
+fn headers_text(r: &Response) -> String {
+    r.headers
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn all_text(r: &Response) -> String {
+    let h: String = r
+        .headers
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}\n"))
+        .collect();
+    format!("{}\n{h}\n{}", r.status, r.body)
+}
+
+/// `name_3` is `name` of the third answer.
+fn numbered(name: &str) -> Option<(&str, usize)> {
+    let (stem, n) = name.rsplit_once('_')?;
+    if stem.is_empty() || n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((stem, n.parse().ok()?))
+}
+
+/// A header by the name expressions use: lower case, `-` written `_`.
+fn header<'r>(r: &'r Response, name: &str) -> Option<&'r str> {
+    r.headers
+        .iter()
+        .find(|(k, _)| k.to_ascii_lowercase().replace('-', "_") == name)
+        .map(|(_, v)| v.as_str())
+}
+
+/// The parts every answer has.
+fn fixed<'r>(r: &'r Response, name: &str) -> Option<Cow<'r, str>> {
+    Some(match name {
+        "body" => Cow::Borrowed(r.body.as_str()),
+        "header" | "headers" | "all_headers" => Cow::Owned(headers_text(r)),
+        "status" | "status_code" => Cow::Owned(r.status.to_string()),
+        "all" | "raw" | "response" => Cow::Owned(all_text(r)),
+        "content_length" => Cow::Owned(
+            header(r, "content_length")
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .map_or(r.body.len().to_string(), |n| n.to_string()),
+        ),
+        _ => return None,
+    })
+}
+
+impl<'a> View<'a> {
+    fn current(&self) -> Option<&'a Response> {
+        self.answers.last().map(|(_, r)| r)
+    }
+
+    fn answer(&self, n: usize) -> Option<&'a Response> {
+        self.answers.iter().find(|(i, _)| *i == n).map(|(_, r)| r)
+    }
+
+    /// The text a name stands for, or `None` when nothing sets it.
+    fn text(&self, name: &str) -> Option<Cow<'a, str>> {
+        if let Some(found) = self.current().and_then(|r| fixed(r, name)) {
+            return Some(found);
+        }
+        if let Some((stem, n)) = numbered(name) {
+            if let Some(r) = self.answer(n) {
+                if let Some(found) = fixed(r, stem) {
+                    return Some(found);
+                }
+                if let Some(h) = header(r, stem) {
+                    return Some(Cow::Borrowed(h));
+                }
+            }
+        }
+        if let Some(v) = self.vars.get(name) {
+            return Some(Cow::Borrowed(v.as_str()));
+        }
+        self.current()
+            .and_then(|r| header(r, &name.to_ascii_lowercase()))
+            .map(Cow::Borrowed)
+    }
+
+    /// A matcher's `part`.
+    fn part(&self, part: &str) -> Option<Cow<'a, str>> {
+        self.text(&part.trim().to_ascii_lowercase().replace('-', "_"))
+    }
+
+    /// A variable of an expression. Status and length are numbers.
+    fn value(&self, name: &str) -> Option<Value> {
+        let text = self.text(name)?;
+        let stem = numbered(name).map_or(name, |(stem, _)| stem);
+        if matches!(stem, "status_code" | "status" | "content_length") {
+            if let Ok(n) = text.parse::<f64>() {
+                return Some(Value::Num(n));
+            }
+        }
+        Some(Value::Str(text.into_owned()))
+    }
+}
+
+/// `text` with every `{{ }}` filled in. `None` when one cannot be: the
+/// request it belongs to is then not sent.
+fn fill(text: &str, view: &View) -> Option<String> {
+    if !text.contains("{{") {
+        return Some(text.to_string());
+    }
+    let mut out = String::with_capacity(text.len());
+    for piece in pieces(text) {
+        match piece {
+            Piece::Text(t) => out.push_str(t),
+            Piece::Expr(src) => {
+                let expr = dsl::compile(src.trim()).ok()?;
+                out.push_str(&expr.eval(&|name| view.value(name)).ok()?.text());
+            }
+        }
+    }
+    Some(out)
+}
+
+// ---- running a request block ------------------------------------------------
+
+/// One request of a block, before its placeholders are filled in.
+struct Planned {
+    method: String,
+    target: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+}
+
+/// The requests a block sends, in order: its paths, then its raw requests.
+fn plan(req: &Request) -> Vec<Planned> {
+    let mut out: Vec<Planned> = req
+        .path
+        .iter()
+        .map(|p| Planned {
+            method: req.method.to_ascii_uppercase(),
+            target: p.clone(),
+            headers: req
                 .headers
                 .iter()
-                .map(|(k, v)| format!("{k}: {v}\n"))
-                .collect();
-            format!("{}\n{h}\n{}", resp.status, resp.body)
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            body: req.body.clone(),
+        })
+        .collect();
+    for raw in &req.raw {
+        // Checked when the template was read; one built in code that does
+        // not parse is not sent.
+        if let Ok(q) = parse_raw(raw) {
+            out.push(Planned {
+                method: q.method,
+                target: q.target,
+                headers: q.headers,
+                body: q.body,
+            });
         }
-        _ => resp.body.clone(),
     }
+    out
 }
 
-fn matches(req: &Request, resp: &Response) -> bool {
-    if req.matchers.is_empty() {
-        return false;
+/// Whether the matchers need several answers at once, so run after the last.
+fn waits_for_all(req: &Request) -> bool {
+    let in_dsl = |list: &[String]| {
+        list.iter().any(|src| {
+            dsl::compile(src).is_ok_and(|e| e.variables().iter().any(|v| numbered(v).is_some()))
+        })
+    };
+    req.req_condition
+        || req
+            .matchers
+            .iter()
+            .any(|m| numbered(&m.part).is_some() || in_dsl(&m.dsl))
+        || req
+            .extractors
+            .iter()
+            .any(|x| numbered(&x.part).is_some() || in_dsl(&x.dsl))
+}
+
+async fn send(
+    p: &Planned,
+    target: &Target,
+    view: &View<'_>,
+    follow: bool,
+    http: &HttpClient,
+) -> Option<Response> {
+    if !METHODS.contains(&p.method.as_str()) {
+        return None;
+    }
+    let method: reqwest::Method = p.method.parse().ok()?;
+    let url = target.url(&fill(&p.target, view)?)?;
+    let mut builder = http.raw().request(method, url);
+    for (k, v) in &p.headers {
+        builder = builder.header(k.as_str(), fill(v, view)?);
+    }
+    if let Some(b) = &p.body {
+        builder = builder.body(fill(b, view)?);
+    }
+    let answer = if follow {
+        http.send(builder).await
+    } else {
+        http.send_no_redirect(builder).await
+    };
+    answer.ok()
+}
+
+async fn run_block(
+    tpl: &Template,
+    req: &Request,
+    target: &Target,
+    vars: &mut BTreeMap<String, String>,
+    http: &HttpClient,
+) -> Vec<Hit> {
+    let hit = |url: &str, extracted, matchers| Hit {
+        template_id: tpl.id.clone(),
+        name: tpl.info.name.clone(),
+        severity: tpl.info.severity,
+        matched_url: url.to_string(),
+        extracted,
+        matchers,
+    };
+    let planned = plan(req);
+    let together = waits_for_all(req);
+    let mut answers: Vec<(usize, Response)> = Vec::new();
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut hits = Vec::new();
+    for (i, p) in planned.iter().enumerate() {
+        let view = View {
+            vars: &*vars,
+            answers: &answers,
+        };
+        let Some(resp) = send(p, target, &view, req.follow_redirects, http).await else {
+            if together {
+                // The matchers need every answer.
+                return Vec::new();
+            }
+            continue;
+        };
+        answers.push((i + 1, resp));
+        let (reported, kept) = extract(
+            req,
+            &View {
+                vars: &*vars,
+                answers: &answers,
+            },
+        );
+        // What this answer gave is in reach of its own matchers too.
+        vars.extend(kept);
+        let fired = if together {
+            None
+        } else {
+            matches(
+                req,
+                &View {
+                    vars: &*vars,
+                    answers: &answers,
+                },
+            )
+        };
+        if together {
+            for (name, values) in reported {
+                found.entry(name).or_default().extend(values);
+            }
+        } else if let Some(names) = fired {
+            hits.push(hit(
+                &answers[answers.len() - 1].1.final_url,
+                reported,
+                names,
+            ));
+            if req.stop_at_first_match {
+                break;
+            }
+        }
+    }
+    if together && !planned.is_empty() && answers.len() == planned.len() {
+        let view = View {
+            vars: &*vars,
+            answers: &answers,
+        };
+        if let Some(names) = matches(req, &view) {
+            hits.push(hit(&answers[answers.len() - 1].1.final_url, found, names));
+        }
+    }
+    hits
+}
+
+// ---- matchers ---------------------------------------------------------------
+
+/// A compiled pattern, kept: the same templates run against every host.
+fn pattern(src: &str) -> Option<Regex> {
+    static CACHE: Lazy<Mutex<HashMap<String, Option<Regex>>>> = Lazy::new(Default::default);
+    if let Some(hit) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(src) {
+        return hit.clone();
+    }
+    // Compiled outside the lock, so one slow pattern does not hold up every
+    // other host's matchers.
+    let re = Regex::new(src).ok();
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    // Room for a public set of several thousand templates on top of the
+    // bundled ones; past that a pattern is compiled each time it is used.
+    if cache.len() < 16_384 {
+        cache.insert(src.to_string(), re.clone());
+    }
+    re
+}
+
+/// The names of the matchers that passed when the block fires, else `None`.
+fn matches(req: &Request, view: &View) -> Option<Vec<String>> {
+    if req.matchers.is_empty() || view.current().is_none() {
+        return None;
     }
     let all = req.matchers_condition.eq_ignore_ascii_case("and");
+    let mut names = Vec::new();
     let mut any_true = false;
     for m in &req.matchers {
-        let r = match_one(m, resp);
+        let r = match_one(m, view);
         if all && !r {
-            return false;
+            return None;
+        }
+        if r && !m.name.is_empty() && !names.contains(&m.name) {
+            names.push(m.name.clone());
         }
         any_true |= r;
     }
-    if all {
-        true
-    } else {
-        any_true
-    }
+    (all || any_true).then_some(names)
 }
 
-fn match_one(m: &Matcher, resp: &Response) -> bool {
+/// `test` over `items`, all or any. `None` from a test (it could not be
+/// decided) makes the whole matcher fail.
+fn combine<T>(items: &[T], all: bool, mut test: impl FnMut(&T) -> Option<bool>) -> Option<bool> {
+    for item in items {
+        let r = test(item)?;
+        if r != all {
+            return Some(r);
+        }
+    }
+    Some(all && !items.is_empty())
+}
+
+fn match_one(m: &Matcher, view: &View) -> bool {
+    let all = m.condition.eq_ignore_ascii_case("and");
+    // A part the answer does not have, a pattern that does not compile, an
+    // expression that cannot be evaluated: no match, and `negative` does not
+    // turn that into one.
     let result = match m.kind {
-        MatcherKind::Status => m.status.contains(&resp.status),
-        MatcherKind::Word => {
-            let mut hay = part_text(&m.part, resp);
-            let all = m.condition.eq_ignore_ascii_case("and");
-            if m.case_insensitive {
-                hay = hay.to_lowercase();
-            }
-            let test = |w: &String| {
-                let w = if m.case_insensitive {
-                    w.to_lowercase()
+        MatcherKind::Status => view.current().map(|r| m.status.contains(&r.status)),
+        MatcherKind::Size => view.part(&m.part).map(|hay| m.size.contains(&hay.len())),
+        MatcherKind::Word => view.part(&m.part).and_then(|hay| {
+            let hay = if m.case_insensitive {
+                Cow::Owned(hay.to_lowercase())
+            } else {
+                hay
+            };
+            combine(&m.words, all, |w| {
+                let w = if m.encoding == "hex" {
+                    String::from_utf8_lossy(&hex::decode(w.trim()).ok()?).into_owned()
                 } else {
                     w.clone()
                 };
-                hay.contains(&w)
-            };
-            if all {
-                m.words.iter().all(test)
-            } else {
-                m.words.iter().any(test)
-            }
-        }
-        MatcherKind::Regex => {
-            let hay = part_text(&m.part, resp);
-            let all = m.condition.eq_ignore_ascii_case("and");
-            let test = |p: &String| {
-                let pat = if m.case_insensitive {
-                    format!("(?i){p}")
+                let w = if m.case_insensitive {
+                    w.to_lowercase()
                 } else {
-                    p.clone()
+                    w
                 };
-                Regex::new(&pat)
-                    .map(|re| re.is_match(&hay))
-                    .unwrap_or(false)
-            };
-            if all {
-                m.regex.iter().all(test)
-            } else {
-                m.regex.iter().any(test)
+                Some(hay.contains(&w))
+            })
+        }),
+        MatcherKind::Regex => view.part(&m.part).and_then(|hay| {
+            combine(&m.regex, all, |p| {
+                let re = if m.case_insensitive {
+                    pattern(&format!("(?i){p}"))
+                } else {
+                    pattern(p)
+                };
+                Some(re?.is_match(&hay))
+            })
+        }),
+        MatcherKind::Dsl => combine(&m.dsl, all, |src| {
+            match dsl::compile(src).ok()?.eval(&|name| view.value(name)) {
+                Ok(Value::Bool(b)) => Some(b),
+                _ => None,
             }
-        }
+        }),
     };
-    result != m.negative
+    match result {
+        Some(r) => r != m.negative,
+        None => false,
+    }
 }
 
-fn extract(req: &Request, resp: &Response) -> BTreeMap<String, Vec<String>> {
-    let mut out = BTreeMap::new();
+// ---- extractors -------------------------------------------------------------
+
+/// What the extractors of one request found: the values to report, by
+/// extractor name, and the named values kept for later use.
+type Extracted = (BTreeMap<String, Vec<String>>, Vec<(String, String)>);
+
+/// What the extractors find in the current answer: the values to report,
+/// and the named values later requests and expressions can use.
+fn extract(req: &Request, view: &View) -> Extracted {
+    let mut reported = BTreeMap::new();
+    let mut kept = Vec::new();
     for (i, ex) in req.extractors.iter().enumerate() {
-        let hay = part_text(&ex.part, resp);
-        let mut vals = Vec::new();
-        for p in &ex.regex {
-            if let Ok(re) = Regex::new(p) {
-                for c in re.captures_iter(&hay) {
-                    if let Some(m) = c.get(ex.group).or_else(|| c.get(0)) {
-                        vals.push(m.as_str().to_string());
+        let mut vals: Vec<String> = Vec::new();
+        match ex.kind {
+            ExtractorKind::Regex => {
+                let hay = view.part(&ex.part).unwrap_or_default();
+                for re in ex.regex.iter().filter_map(|p| pattern(p)) {
+                    for c in re.captures_iter(&hay) {
+                        if let Some(m) = c.get(ex.group).or_else(|| c.get(0)) {
+                            vals.push(m.as_str().to_string());
+                        }
+                    }
+                }
+            }
+            ExtractorKind::Kval => {
+                let Some(r) = view.current() else { continue };
+                for key in &ex.kval {
+                    let key = key.trim().to_ascii_lowercase().replace('-', "_");
+                    vals.extend(header(r, &key).map(str::to_string));
+                }
+            }
+            ExtractorKind::Dsl => {
+                for src in &ex.dsl {
+                    if let Some(v) = dsl::compile(src)
+                        .ok()
+                        .and_then(|e| e.eval(&|name| view.value(name)).ok())
+                    {
+                        vals.push(v.text());
                     }
                 }
             }
         }
-        if !vals.is_empty() {
+        if vals.is_empty() {
+            continue;
+        }
+        if !ex.name.is_empty() {
+            kept.push((ex.name.clone(), vals[0].clone()));
+        }
+        if !ex.internal {
             let name = if ex.name.is_empty() {
                 format!("match{i}")
             } else {
                 ex.name.clone()
             };
-            out.insert(name, vals);
+            reported.insert(name, vals);
         }
     }
-    out
+    (reported, kept)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn response() -> Response {
+        Response {
+            status: 200,
+            headers: vec![
+                ("Content-Type".into(), "text/html".into()),
+                ("X-Powered-By".into(), "Express".into()),
+                ("content-length".into(), "5".into()),
+            ],
+            body: "hello".into(),
+            final_url: "https://a.com/".into(),
+        }
+    }
+
     #[test]
     fn url_building() {
-        assert_eq!(build_url("https://a.com/", "/x"), "https://a.com/x");
+        assert_eq!(build_url("https://a.com", "/x"), "https://a.com/x");
+        assert_eq!(build_url("https://a.com", "plain"), "https://a.com/plain");
+        assert_eq!(build_url("https://a.com", ""), "https://a.com");
         assert_eq!(
-            build_url("https://a.com", "{{BaseURL}}/y"),
+            build_url("https://a.com", "https://a.com/y"),
             "https://a.com/y"
         );
-        assert_eq!(build_url("https://a.com", ""), "https://a.com");
+    }
+
+    #[test]
+    fn the_target_supplies_the_placeholders() {
+        let t = Target::parse("https://a.com:8443/app/").unwrap();
+        let v = t.vars();
+        assert_eq!(v["BaseURL"], "https://a.com:8443/app");
+        assert_eq!(v["RootURL"], "https://a.com:8443");
+        assert_eq!(v["Hostname"], "a.com:8443");
+        assert_eq!(v["Host"], "a.com");
+        assert_eq!(v["Port"], "8443");
+        assert_eq!(v["Path"], "/app");
+        assert_eq!(v["Scheme"], "https");
+        let v = Target::parse("http://[::1]").unwrap().vars();
+        assert_eq!(
+            (v["Hostname"].as_str(), v["Port"].as_str()),
+            ("[::1]", "80")
+        );
+        assert_eq!(v["Path"], "");
+        for bad in ["", "a.com", "ftp://a.com", "http://"] {
+            assert!(Target::parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_request_stays_on_the_target() {
+        let t = Target::parse("https://a.com").unwrap();
+        assert_eq!(t.url("/x?y=1").unwrap().as_str(), "https://a.com/x?y=1");
+        assert_eq!(
+            t.url("https://a.com/z").unwrap().as_str(),
+            "https://a.com/z"
+        );
+        assert_eq!(
+            t.url("https://a.com:443/z").unwrap().as_str(),
+            "https://a.com/z"
+        );
+        for elsewhere in [
+            "https://b.com/",
+            "http://a.com/",
+            "https://a.com:8443/",
+            "https://a.com.evil.example/",
+            "https://evil.example/?a.com",
+        ] {
+            assert!(t.url(elsewhere).is_none(), "{elsewhere}");
+        }
+    }
+
+    #[test]
+    fn names_resolve_to_parts_headers_and_variables() {
+        let vars: BTreeMap<String, String> = [("token".to_string(), "abc".to_string())].into();
+        let mut second = response();
+        second.status = 404;
+        second.body = "gone".into();
+        let answers = vec![(1, response()), (2, second)];
+        let view = View {
+            vars: &vars,
+            answers: &answers,
+        };
+        // Unnumbered names are the latest answer.
+        assert_eq!(view.text("body").unwrap(), "gone");
+        assert_eq!(view.text("body_1").unwrap(), "hello");
+        assert_eq!(view.value("status_code_1"), Some(Value::Num(200.0)));
+        assert_eq!(view.value("status_code"), Some(Value::Num(404.0)));
+        assert_eq!(view.value("content_length"), Some(Value::Num(5.0)));
+        assert_eq!(view.text("content_type").unwrap(), "text/html");
+        assert_eq!(view.text("x_powered_by_2").unwrap(), "Express");
+        assert_eq!(view.part("X-Powered-By").unwrap(), "Express");
+        assert_eq!(view.text("token").unwrap(), "abc");
+        assert!(view
+            .text("all_headers")
+            .unwrap()
+            .contains("X-Powered-By: Express"));
+        assert!(view.text("body_3").is_none());
+        assert!(view.text("nothing").is_none());
+
+        assert_eq!(
+            fill("/a?t={{token}}&l={{len(token) + 1}}", &view).unwrap(),
+            "/a?t=abc&l=4"
+        );
+        assert_eq!(fill("no placeholders", &view).unwrap(), "no placeholders");
+        assert!(fill("/{{unset}}", &view).is_none());
+    }
+
+    #[test]
+    fn a_matcher_that_cannot_be_decided_does_not_fire_even_when_negative() {
+        let vars = BTreeMap::new();
+        let answers = vec![(1, response())];
+        let view = View {
+            vars: &vars,
+            answers: &answers,
+        };
+        let m = |yaml: &str| -> Matcher { spiderfootplus_core::yaml::from_str(yaml).unwrap() };
+        // A header the answer does not have.
+        assert!(!match_one(
+            &m("{type: word, part: x_missing, words: [a]}"),
+            &view
+        ));
+        assert!(!match_one(
+            &m("{type: word, part: x_missing, words: [a], negative: true}"),
+            &view
+        ));
+        // An expression over a name nothing sets.
+        assert!(!match_one(
+            &m("{type: dsl, dsl: ['unset == 1'], negative: true}"),
+            &view
+        ));
+        // A real negative still works.
+        assert!(match_one(
+            &m("{type: word, words: [absent], negative: true}"),
+            &view
+        ));
+        assert!(match_one(&m("{type: size, size: [5]}"), &view));
+        assert!(match_one(
+            &m("{type: word, encoding: hex, words: ['68656c6c6f']}"),
+            &view
+        ));
     }
 }

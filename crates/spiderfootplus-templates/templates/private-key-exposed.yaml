@@ -5,6 +5,7 @@ info:
   tags: [exposure, secret]
 http:
   - method: GET
+    redirects: true
     path: ["/id_rsa", "/id_dsa", "/id_ecdsa", "/.ssh/id_rsa", "/server.key", "/private.key"]
     stop-at-first-match: true
     matchers-condition: and

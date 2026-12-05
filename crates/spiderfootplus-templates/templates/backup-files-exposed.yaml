@@ -5,6 +5,7 @@ info:
   tags: [exposure, backup]
 http:
   - method: GET
+    redirects: true
     path: ["/backup.zip", "/backup.tar.gz", "/www.zip", "/site.zip", "/database.sql", "/dump.sql", "/db.sql"]
     stop-at-first-match: true
     matchers-condition: and

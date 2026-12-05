@@ -16,7 +16,6 @@ tokio-util.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
 ipnet.workspace = true
 uuid.workspace = true
 anyhow.workspace = true

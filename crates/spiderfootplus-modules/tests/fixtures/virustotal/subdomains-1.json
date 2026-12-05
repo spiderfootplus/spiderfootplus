@@ -1,0 +1,43 @@
+{
+ "data": [
+  {
+   "id": "www.example.com",
+   "type": "domain",
+   "links": {
+    "self": "https://www.virustotal.com/api/v3/domains/www.example.com"
+   },
+   "attributes": {
+    "last_dns_records": [
+     {
+      "type": "A",
+      "value": "93.184.216.34",
+      "ttl": 300
+     }
+    ],
+    "last_analysis_stats": {
+     "harmless": 70,
+     "malicious": 0,
+     "suspicious": 0,
+     "undetected": 23,
+     "timeout": 0
+    }
+   }
+  },
+  {
+   "id": "mail.example.com",
+   "type": "domain",
+   "links": {
+    "self": "https://www.virustotal.com/api/v3/domains/mail.example.com"
+   },
+   "attributes": {}
+  }
+ ],
+ "links": {
+  "self": "https://www.virustotal.com/api/v3/domains/example.com/subdomains?limit=40",
+  "next": "https://www.virustotal.com/api/v3/domains/example.com/subdomains?limit=40&cursor=eyJvZmZzZXQiOiA0MH0%3D"
+ },
+ "meta": {
+  "count": 3,
+  "cursor": "eyJvZmZzZXQiOiA0MH0="
+ }
+}

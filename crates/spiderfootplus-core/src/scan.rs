@@ -1,7 +1,7 @@
 //! Scan orchestrator.
 //!
-//! One dispatcher task owns the event bus. Each selected module gets an
-//! unbounded queue and one worker task that runs up to
+//! One dispatcher task owns the event bus. Each selected module gets a
+//! queue and one worker task that runs up to
 //! [`Module::concurrency`](crate::module::Module::concurrency) handlers at
 //! once, all under a global concurrency limit. Events are de-duplicated by
 //! hash before dispatch, shared (not copied) between modules, and written to
@@ -9,6 +9,22 @@
 //! module, so one slow module cannot stall the others; back-pressure applies
 //! where modules emit into the bus. A scan ends when no events are queued
 //! anywhere and no handler is running, or when it is stopped.
+//!
+//! What keeps a scan from running away:
+//!
+//! - **Queue memory.** A queue never refuses an event (the dispatcher must
+//!   not wait on a module), but past `queue_memory_mb` of waiting event data
+//!   a new event is queued by id only and read back from the store when its
+//!   turn comes.
+//! - **Handler timeout.** A handler that runs longer than
+//!   `handler_timeout_secs` is abandoned and logged.
+//! - **Time limit.** With `max_scan_secs` set, the scan stops there with what
+//!   it has.
+//! - **Heartbeat.** A running scan writes the time to its record every few
+//!   seconds, so a scan whose process died is told from a live one and closed
+//!   (see [`Store::recover_interrupted`]).
+//! - **Storage errors.** A batch that cannot be written is retried; if it
+//!   still fails the scan ends as failed instead of losing events quietly.
 
 use crate::config::GlobalConfig;
 use crate::event::Event;
@@ -303,18 +319,29 @@ impl Scanner {
     /// collected events are re-dispatched so modules that had not yet seen
     /// them run, and new results append to the same scan.
     pub async fn resume(&self, scan_id: Uuid) -> anyhow::Result<ScanHandle> {
-        let rec = self
-            .store
-            .get_scan(scan_id)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("no scan {scan_id}"))?;
-        match rec.status {
-            ScanStatus::Finished => anyhow::bail!("scan already finished; run a fresh scan"),
-            ScanStatus::Running => anyhow::bail!("scan is still running"),
-            _ => {}
-        }
         if self.handle(scan_id).is_some() {
             anyhow::bail!("scan is still running");
+        }
+        let get = || async {
+            self.store
+                .get_scan(scan_id)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("no scan {scan_id}"))
+        };
+        let mut rec = get().await?;
+        if !rec.status.is_terminal() {
+            // Unfinished, and not running here. If its process has gone,
+            // close it so it can be continued; if not, leave it alone.
+            self.store.recover_interrupted().await?;
+            rec = get().await?;
+        }
+        match rec.status {
+            ScanStatus::Finished => anyhow::bail!("scan already finished; run a fresh scan"),
+            ScanStatus::Aborted | ScanStatus::Failed => {}
+            _ => anyhow::bail!(
+                "scan is still running in another process (it reported in less than {}s ago)",
+                crate::store::HEARTBEAT_STALE.as_secs()
+            ),
         }
         let target = Arc::new(
             Target::from_stored(&rec.target, &rec.target_kind)
@@ -373,8 +400,23 @@ impl Scanner {
         };
         let running = self.running.clone();
         running.lock().unwrap().insert(scan_id, handle.clone());
+        let (store, status) = (run.store.clone(), run.status.clone());
         let join = tokio::spawn(async move {
-            run.execute().await;
+            // In its own task, so a panic in the engine still ends the scan
+            // as failed instead of leaving it "running" for good.
+            if tokio::spawn(run.execute()).await.is_err() {
+                warn!(scan = %scan_id, "the scan task panicked");
+                let _ = store
+                    .log(
+                        scan_id,
+                        "spiderfootplus",
+                        "ERROR",
+                        "the scan stopped on an internal error",
+                    )
+                    .await;
+                let _ = store.set_status(scan_id, ScanStatus::Failed).await;
+                let _ = status.send(ScanStatus::Failed);
+            }
             running.lock().unwrap().remove(&scan_id);
         });
         *handle.join.lock().unwrap() = Some(join);
@@ -438,11 +480,89 @@ impl Drop for PendingGuard {
     }
 }
 
-type Work = (Arc<Event>, PendingGuard);
+/// Times a batch of events is written before the scan gives up.
+const FLUSH_ATTEMPTS: u32 = 4;
+/// The wait before the second attempt; each later wait is four times longer.
+const FLUSH_RETRY_WAIT: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 250 });
+
+/// What an event waiting in memory is counted as, on top of its data.
+const EVENT_OVERHEAD: usize = 256;
+
+/// Event data held by the module queues, against the scan's limit.
+#[derive(Clone)]
+struct QueueMem {
+    used: Arc<AtomicUsize>,
+    /// In bytes; 0 for no limit.
+    limit: usize,
+}
+
+impl QueueMem {
+    fn new(limit_mb: usize) -> Self {
+        Self {
+            used: Arc::new(AtomicUsize::new(0)),
+            limit: limit_mb.saturating_mul(1024 * 1024),
+        }
+    }
+    fn full(&self) -> bool {
+        self.limit > 0 && self.used.load(Ordering::Relaxed) >= self.limit
+    }
+    fn hold(&self, ev: Arc<Event>) -> Arc<Held> {
+        let bytes = ev.data.len() + EVENT_OVERHEAD;
+        self.used.fetch_add(bytes, Ordering::Relaxed);
+        Arc::new(Held {
+            ev,
+            bytes,
+            used: self.used.clone(),
+        })
+    }
+}
+
+/// An event some queue still refers to. Counted once however many modules
+/// wait for it, and released when the last of them is done with it.
+struct Held {
+    ev: Arc<Event>,
+    bytes: usize,
+    used: Arc<AtomicUsize>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.used.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
+/// One event waiting for one module: in memory, or, past the queue memory
+/// limit and on resume, in the store only.
+enum Item {
+    Live(Arc<Held>),
+    Stored(Uuid),
+}
+
+type Work = (Item, PendingGuard);
 
 struct Worker {
     name: Arc<str>,
     tx: mpsc::UnboundedSender<Work>,
+}
+
+/// Stops a helper task when the scan that started it ends, however it ends.
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// "45s", "30m", "1h 30m".
+fn human_secs(secs: u64) -> String {
+    match (secs / 3600, secs % 3600 / 60, secs % 60) {
+        (0, 0, s) => format!("{s}s"),
+        (0, m, 0) => format!("{m}m"),
+        (0, m, s) => format!("{m}m {s}s"),
+        (h, 0, _) => format!("{h}h"),
+        (h, m, _) => format!("{h}h {m}m"),
+    }
 }
 
 /// Which workers watch which event types, built once per scan.
@@ -453,23 +573,44 @@ struct Routes {
 }
 
 impl Routes {
-    /// Queue `ev` for every module that watches its type, except the module
-    /// that produced it (a module never sees its own events). Never waits.
-    fn dispatch(&self, ev: &Arc<Event>, pending: &Pending) {
-        let typed = self.by_type.get(&ev.event_type).map(Vec::as_slice);
-        for &i in typed.unwrap_or(&[]).iter().chain(&self.all) {
-            let w = &self.workers[i];
-            if *w.name == *ev.module {
-                continue;
-            }
+    /// The workers that get an event of this type from this module: every
+    /// module that watches the type, except the one that produced it (a
+    /// module never sees its own events).
+    fn watchers<'a>(
+        &'a self,
+        event_type: &str,
+        module: &'a str,
+    ) -> impl Iterator<Item = &'a Worker> + 'a {
+        let typed = self.by_type.get(event_type).map(Vec::as_slice);
+        typed
+            .unwrap_or(&[])
+            .iter()
+            .chain(&self.all)
+            .map(|&i| &self.workers[i])
+            .filter(move |w| *w.name != *module)
+    }
+
+    /// Queue an event for every module that watches it. Never waits.
+    fn dispatch(&self, event_type: &str, module: &str, pending: &Pending, item: impl Fn() -> Item) {
+        for w in self.watchers(event_type, module) {
             // A closed queue drops the work item, and with it the guard.
-            let _ = w.tx.send((ev.clone(), pending.take()));
+            let _ = w.tx.send((item(), pending.take()));
         }
     }
 }
 
 impl Run {
     async fn execute(self) {
+        let _heartbeat = AbortOnDrop(tokio::spawn({
+            let (store, id) = (self.store.clone(), self.scan_id);
+            async move {
+                let mut tick = tokio::time::interval(crate::store::HEARTBEAT_EVERY);
+                loop {
+                    tick.tick().await;
+                    let _ = store.heartbeat(id).await;
+                }
+            }
+        }));
         let status = match self.run_inner().await {
             Ok(s) => s,
             Err(e) => {
@@ -521,6 +662,8 @@ impl Run {
         http: &HttpClient,
         bus_tx: &mpsc::Sender<Event>,
     ) -> (Routes, Vec<JoinHandle<()>>) {
+        let timeout = (self.cfg.handler_timeout_secs > 0)
+            .then(|| Duration::from_secs(self.cfg.handler_timeout_secs));
         let limit = Arc::new(Semaphore::new(self.cfg.max_concurrency.max(1)));
         let scope = Arc::new(self.scope.clone());
         let mut routes = Routes {
@@ -584,6 +727,7 @@ impl Run {
                 cancel: self.cancel.clone(),
                 store: self.store.clone(),
                 counters,
+                timeout,
             })));
         }
         (routes, tasks)
@@ -637,14 +781,82 @@ impl Run {
             .await;
 
         let mut seen_hashes: HashSet<String> = HashSet::new();
+        let mut batch: Vec<Arc<Event>> = Vec::with_capacity(512);
+        let mem = QueueMem::new(self.cfg.queue_memory_mb);
+        // Events queued by id because the queues were at their memory limit.
+        let mut spilled = 0u64;
+        let outcome = self
+            .dispatch_all(
+                &routes,
+                &mut bus_rx,
+                &pending,
+                &mem,
+                &mut batch,
+                &mut seen_hashes,
+                &mut spilled,
+            )
+            .await;
+        // After a failure, what is left is tried once more, without the waits.
+        let attempts = if outcome.is_err() { 1 } else { FLUSH_ATTEMPTS };
+        if outcome.is_err() {
+            // Nothing more can be kept; stop the handlers.
+            self.cancel.cancel();
+        }
+        let flushed = self.flush_with(&mut batch, attempts).await;
+        // Close worker queues and wait for in-flight handlers.
+        drop(routes);
+        for t in tasks {
+            let _ = tokio::time::timeout(Duration::from_secs(30), t).await;
+        }
+        // Drain anything emitted during shutdown so it is not lost.
+        while let Ok(ev) = bus_rx.try_recv() {
+            if let Some(ev) = self.accept(ev, &mut seen_hashes) {
+                batch.push(ev);
+            }
+        }
+        let drained = self.flush_with(&mut batch, attempts).await;
+        self.log_out_of_scope().await;
+        if spilled > 0 {
+            let _ = self
+                .store
+                .log(
+                    self.scan_id,
+                    "spiderfootplus",
+                    "INFO",
+                    &format!(
+                        "{spilled} events waited on disk: the module queues were at \
+                         their {} MiB memory limit (queue_memory_mb)",
+                        self.cfg.queue_memory_mb
+                    ),
+                )
+                .await;
+        }
+        let status = outcome?;
+        flushed?;
+        drained?;
+        Ok(status)
+    }
+
+    /// Seed the scan, then route events from the bus to the modules until
+    /// nothing is queued or running, the scan is stopped, or its time is up.
+    #[allow(clippy::too_many_arguments)]
+    async fn dispatch_all(
+        &self,
+        routes: &Routes,
+        bus_rx: &mut mpsc::Receiver<Event>,
+        pending: &Pending,
+        mem: &QueueMem,
+        batch: &mut Vec<Arc<Event>>,
+        seen_hashes: &mut HashSet<String>,
+        spilled: &mut u64,
+    ) -> anyhow::Result<ScanStatus> {
         if self.resume {
             // Resume: re-dispatch everything collected so far. Known hashes are
             // pre-loaded so nothing is stored twice; modules that already ran
             // on an event re-run but emit only deduplicated (so new) results.
-            let prior = self.store.all_events(self.scan_id).await?;
-            for ev in &prior {
-                seen_hashes.insert(ev.hash.clone());
-            }
+            // The events are queued by id and read back one at a time, so a
+            // large scan is not loaded into memory to continue it.
+            let prior = self.store.event_index(self.scan_id).await?;
             self.stored.store(prior.len() as u64, Ordering::Relaxed);
             let _ = self
                 .store
@@ -656,8 +868,11 @@ impl Run {
                 )
                 .await;
             // Dispatch never waits, so seeding inline cannot deadlock.
-            for ev in prior.into_iter().filter(|e| !e.is_root()) {
-                routes.dispatch(&Arc::new(ev), &pending);
+            for (id, event_type, module, hash) in prior {
+                seen_hashes.insert(hash);
+                if event_type != "ROOT" {
+                    routes.dispatch(&event_type, &module, pending, || Item::Stored(id));
+                }
             }
         } else {
             // Seed: ROOT, then the target as its real event type.
@@ -677,13 +892,22 @@ impl Run {
             seen_hashes.insert(first.hash.clone());
             let first = Arc::new(first);
             let _ = self.live.send(first.clone());
-            routes.dispatch(&first, &pending);
+            let held = mem.hold(first.clone());
+            routes.dispatch(&first.event_type, &first.module, pending, || {
+                Item::Live(held.clone())
+            });
         }
 
-        // Dispatcher loop.
-        let mut batch: Vec<Arc<Event>> = Vec::with_capacity(512);
         let mut flush = tokio::time::interval(Duration::from_millis(500));
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let limit = self.cfg.max_scan_secs;
+        let time_up = async {
+            match limit {
+                0 => std::future::pending::<()>().await,
+                secs => tokio::time::sleep(Duration::from_secs(secs)).await,
+            }
+        };
+        tokio::pin!(time_up);
         // A stop wins over "done": the handlers it cancels release their work,
         // which can make the scan look idle at the same moment.
         let done = |cancel: &CancellationToken| {
@@ -693,62 +917,83 @@ impl Run {
                 ScanStatus::Finished
             }
         };
-        let final_status = loop {
+        loop {
             tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => {
                     let _ = self.status.send(ScanStatus::Stopping);
-                    break ScanStatus::Aborted;
+                    return Ok(ScanStatus::Aborted);
+                }
+                _ = &mut time_up => {
+                    let _ = self
+                        .store
+                        .log(
+                            self.scan_id,
+                            "spiderfootplus",
+                            "WARN",
+                            &format!(
+                                "time limit of {} reached; stopped with what was found so far \
+                                 (`resume` continues it)",
+                                human_secs(limit)
+                            ),
+                        )
+                        .await;
+                    self.cancel.cancel();
+                    let _ = self.status.send(ScanStatus::Stopping);
+                    return Ok(ScanStatus::Aborted);
                 }
                 maybe = bus_rx.recv() => {
                     match maybe {
                         Some(ev) => {
                             self.seen.fetch_add(1, Ordering::Relaxed);
-                            if let Some(ev) = self.accept(ev, &mut seen_hashes) {
+                            if let Some(ev) = self.accept(ev, seen_hashes) {
                                 let _ = self.live.send(ev.clone());
-                                routes.dispatch(&ev, &pending);
-                                batch.push(ev);
+                                batch.push(ev.clone());
+                                let wanted = routes
+                                    .watchers(&ev.event_type, &ev.module)
+                                    .next()
+                                    .is_some();
+                                if wanted && mem.full() {
+                                    // Over the limit: store it now and queue
+                                    // only its id.
+                                    self.flush(batch).await?;
+                                    *spilled += 1;
+                                    let id = ev.id;
+                                    routes.dispatch(&ev.event_type, &ev.module, pending, || {
+                                        Item::Stored(id)
+                                    });
+                                } else if wanted {
+                                    let held = mem.hold(ev.clone());
+                                    routes.dispatch(&ev.event_type, &ev.module, pending, || {
+                                        Item::Live(held.clone())
+                                    });
+                                }
                                 if batch.len() >= 512 {
-                                    self.flush(&mut batch).await;
+                                    self.flush(batch).await?;
                                 }
                             }
                             // The last event may go to no module at all, so
                             // no handler finishing will signal the end.
                             if pending.is_idle() && bus_rx.is_empty() {
-                                break done(&self.cancel);
+                                return Ok(done(&self.cancel));
                             }
                         }
-                        None => break done(&self.cancel),
+                        None => return Ok(done(&self.cancel)),
                     }
                 }
                 _ = pending.idle.notified() => {
                     if pending.is_idle() && bus_rx.is_empty() {
-                        break done(&self.cancel);
+                        return Ok(done(&self.cancel));
                     }
                 }
                 _ = flush.tick() => {
-                    self.flush(&mut batch).await;
+                    self.flush(batch).await?;
                     if pending.is_idle() && bus_rx.is_empty() {
-                        break done(&self.cancel);
+                        return Ok(done(&self.cancel));
                     }
                 }
             }
-        };
-        self.flush(&mut batch).await;
-        // Close worker queues and wait for in-flight handlers.
-        drop(routes);
-        for t in tasks {
-            let _ = tokio::time::timeout(Duration::from_secs(30), t).await;
         }
-        // Drain anything emitted during shutdown so it is not lost.
-        while let Ok(ev) = bus_rx.try_recv() {
-            if let Some(ev) = self.accept(ev, &mut seen_hashes) {
-                batch.push(ev);
-            }
-        }
-        self.flush(&mut batch).await;
-        self.log_out_of_scope().await;
-        Ok(final_status)
     }
 
     /// The event, shared, if it is in scope and new to this scan.
@@ -798,17 +1043,41 @@ impl Run {
             .await;
     }
 
-    async fn flush(&self, batch: &mut Vec<Arc<Event>>) {
+    /// Write the batch to the store. A failed write is retried a few times
+    /// (a busy or briefly unavailable disk); if it keeps failing the error
+    /// comes back, the batch stays, and the scan ends as failed rather than
+    /// carrying on without its results.
+    async fn flush(&self, batch: &mut Vec<Arc<Event>>) -> anyhow::Result<()> {
+        self.flush_with(batch, FLUSH_ATTEMPTS).await
+    }
+
+    async fn flush_with(&self, batch: &mut Vec<Arc<Event>>, attempts: u32) -> anyhow::Result<()> {
         if batch.is_empty() {
-            return;
+            return Ok(());
         }
-        match self.store.insert_events(batch).await {
-            Ok(n) => {
-                self.stored.fetch_add(n as u64, Ordering::Relaxed);
+        let mut wait = FLUSH_RETRY_WAIT;
+        let mut attempt = 1;
+        loop {
+            match self.store.insert_events(batch).await {
+                Ok(n) => {
+                    self.stored.fetch_add(n as u64, Ordering::Relaxed);
+                    batch.clear();
+                    return Ok(());
+                }
+                Err(e) if attempt >= attempts => {
+                    return Err(e.context(format!(
+                        "could not store {} events after {attempt} attempts",
+                        batch.len()
+                    )));
+                }
+                Err(e) => {
+                    warn!(scan = %self.scan_id, "storage error (attempt {attempt}): {e:#}");
+                    tokio::time::sleep(wait).await;
+                    wait *= 4;
+                    attempt += 1;
+                }
             }
-            Err(e) => warn!(scan = %self.scan_id, "storage error: {e:#}"),
         }
-        batch.clear();
     }
 }
 
@@ -824,6 +1093,8 @@ struct WorkerLoop {
     cancel: CancellationToken,
     store: Store,
     counters: Arc<ModuleCounters>,
+    /// Longest one handler may run.
+    timeout: Option<Duration>,
 }
 
 /// One module's worker: takes events off its queue and runs handlers, up to
@@ -831,7 +1102,7 @@ struct WorkerLoop {
 async fn worker_loop(mut w: WorkerLoop) {
     let name: Arc<str> = w.ctx.module_name.clone();
     let mut running: JoinSet<()> = JoinSet::new();
-    while let Some((ev, guard)) = w.rx.recv().await {
+    while let Some((item, guard)) = w.rx.recv().await {
         if w.cancel.is_cancelled() {
             continue; // dropping the guard releases the work
         }
@@ -846,13 +1117,14 @@ async fn worker_loop(mut w: WorkerLoop) {
             _ = w.cancel.cancelled() => continue,
         };
         let Ok(slot) = slot else { continue };
-        let (module, ctx, limit, cancel, store, counters) = (
+        let (module, ctx, limit, cancel, store, counters, timeout) = (
             w.module.clone(),
             w.ctx.clone(),
             w.limit.clone(),
             w.cancel.clone(),
             w.store.clone(),
             w.counters.clone(),
+            w.timeout,
         );
         running.spawn(async move {
             let _guard = guard;
@@ -861,9 +1133,47 @@ async fn worker_loop(mut w: WorkerLoop) {
                 p = limit.acquire_owned() => p,
                 _ = cancel.cancelled() => return,
             };
+            // An event queued by id is read back only now, when a handler is
+            // free to take it.
+            let read_back;
+            let ev: &Event = match &item {
+                Item::Live(held) => &held.ev,
+                Item::Stored(id) => match store.get_event(ctx.scan_id, *id).await {
+                    Ok(Some(ev)) => {
+                        read_back = ev;
+                        &read_back
+                    }
+                    // The scan was deleted under us.
+                    Ok(None) => return,
+                    Err(e) => {
+                        counters.errors.fetch_add(1, Ordering::Relaxed);
+                        let _ = store
+                            .log(
+                                ctx.scan_id,
+                                &ctx.module_name,
+                                "ERROR",
+                                &format!("could not read back a queued event: {e:#}"),
+                            )
+                            .await;
+                        return;
+                    }
+                },
+            };
             let started = Instant::now();
+            let work = async {
+                match timeout {
+                    None => module.handle(ev, &ctx).await,
+                    Some(t) => match tokio::time::timeout(t, module.handle(ev, &ctx)).await {
+                        Ok(res) => res,
+                        Err(_) => Err(anyhow::anyhow!(
+                            "gave up after {} (handler_timeout_secs); what it had reported is kept",
+                            human_secs(t.as_secs())
+                        )),
+                    },
+                }
+            };
             let res = tokio::select! {
-                r = module.handle(&ev, &ctx) => r,
+                r = work => r,
                 _ = cancel.cancelled() => Ok(()),
             };
             // Refusing an out-of-scope connection is not a failure.
@@ -1189,6 +1499,290 @@ mod tests {
             health.iter().find(|m| m.module == "boom").unwrap().errors,
             1
         );
+    }
+
+    /// Reports one address for a host, then never returns.
+    struct Hang(ModuleMeta);
+    #[async_trait]
+    impl Module for Hang {
+        fn meta(&self) -> &ModuleMeta {
+            &self.0
+        }
+        async fn handle(&self, event: &Event, ctx: &ModuleCtx) -> anyhow::Result<()> {
+            if event.data.starts_with('h') {
+                ctx.emit("IP_ADDRESS", "192.0.2.9", event).await;
+                std::future::pending::<()>().await;
+            }
+            Ok(())
+        }
+    }
+
+    async fn run_with_a_hanging_module(cfg: GlobalConfig) -> (Store, ScanHandle, ScanStatus) {
+        let store = Store::open_memory().await.unwrap();
+        let mut reg = ModuleRegistry::new();
+        reg.register(Arc::new(Fanout(
+            meta_for("fanout", "INTERNET_NAME", "INTERNET_NAME"),
+            2,
+        )));
+        reg.register(Arc::new(Hang(meta_for(
+            "hang",
+            "INTERNET_NAME",
+            "IP_ADDRESS",
+        ))));
+        let scanner = Scanner::new(cfg, store.clone(), reg);
+        let h = scanner
+            .start(ScanRequest {
+                name: None,
+                target: Target::parse("example.com").unwrap(),
+                modules: vec!["fanout".into(), "hang".into()],
+                resolve_deps: false,
+            })
+            .await
+            .unwrap();
+        let status = tokio::time::timeout(Duration::from_secs(15), h.wait())
+            .await
+            .expect("a hung handler must not keep the scan running");
+        (store, h, status)
+    }
+
+    #[tokio::test]
+    async fn a_handler_that_never_returns_is_abandoned() {
+        let cfg = GlobalConfig {
+            handler_timeout_secs: 1,
+            ..Default::default()
+        };
+        let (store, h, status) = run_with_a_hanging_module(cfg).await;
+        assert_eq!(status, ScanStatus::Finished);
+        let logs = store.logs(h.id, 50).await.unwrap();
+        let gave_up = logs
+            .iter()
+            .filter(|l| l.module == "hang" && l.level == "ERROR" && l.message.contains("gave up"))
+            .count();
+        assert_eq!(gave_up, 2, "{logs:?}");
+        // What the handler reported before it hung is kept.
+        let ips = store.events(h.id, Some("IP_ADDRESS"), 10, 0).await.unwrap();
+        assert_eq!(ips.len(), 1);
+        let stats = h.module_stats();
+        assert_eq!(stats.iter().find(|s| s.module == "hang").unwrap().errors, 2);
+    }
+
+    #[tokio::test]
+    async fn a_scan_stops_at_its_time_limit() {
+        let cfg = GlobalConfig {
+            handler_timeout_secs: 0,
+            max_scan_secs: 1,
+            ..Default::default()
+        };
+        let (store, h, status) = run_with_a_hanging_module(cfg).await;
+        assert_eq!(status, ScanStatus::Aborted);
+        let rec = store.get_scan(h.id).await.unwrap().unwrap();
+        assert_eq!(rec.status, ScanStatus::Aborted);
+        let logs = store.logs(h.id, 50).await.unwrap();
+        assert!(
+            logs.iter()
+                .any(|l| l.level == "WARN" && l.message.contains("time limit of 1s")),
+            "{logs:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn events_past_the_queue_memory_limit_wait_in_the_store() {
+        const PAGES: usize = 40;
+        /// Emits forty 100 KB pages for the target.
+        struct Pages(ModuleMeta);
+        #[async_trait]
+        impl Module for Pages {
+            fn meta(&self) -> &ModuleMeta {
+                &self.0
+            }
+            async fn handle(&self, event: &Event, ctx: &ModuleCtx) -> anyhow::Result<()> {
+                for i in 0..PAGES {
+                    let page = format!("{i:04}{}", "x".repeat(100_000));
+                    ctx.emit("TARGET_WEB_CONTENT", page, event).await;
+                }
+                Ok(())
+            }
+        }
+        /// Slowly, one page at a time, reports each page's number and size.
+        struct Reader(ModuleMeta);
+        #[async_trait]
+        impl Module for Reader {
+            fn meta(&self) -> &ModuleMeta {
+                &self.0
+            }
+            fn concurrency(&self) -> usize {
+                1
+            }
+            async fn handle(&self, event: &Event, ctx: &ModuleCtx) -> anyhow::Result<()> {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                let seen = format!("{} is {} bytes", &event.data[..4], event.data.len());
+                ctx.emit("RAW_DATA", seen, event).await;
+                Ok(())
+            }
+        }
+        let store = Store::open_memory().await.unwrap();
+        let mut reg = ModuleRegistry::new();
+        reg.register(Arc::new(Pages(meta_for(
+            "pages",
+            "INTERNET_NAME",
+            "TARGET_WEB_CONTENT",
+        ))));
+        reg.register(Arc::new(Reader(meta_for(
+            "reader",
+            "TARGET_WEB_CONTENT",
+            "RAW_DATA",
+        ))));
+        // 1 MiB holds about ten of the pages.
+        let cfg = GlobalConfig {
+            queue_memory_mb: 1,
+            ..Default::default()
+        };
+        let scanner = Scanner::new(cfg, store.clone(), reg);
+        let h = scanner
+            .start(ScanRequest {
+                name: None,
+                target: Target::parse("example.com").unwrap(),
+                modules: vec!["pages".into(), "reader".into()],
+                resolve_deps: false,
+            })
+            .await
+            .unwrap();
+        let status = tokio::time::timeout(Duration::from_secs(20), h.wait())
+            .await
+            .unwrap();
+        assert_eq!(status, ScanStatus::Finished);
+        // Every page reached the reader whole, whether it waited in memory
+        // or on disk.
+        let read = store.events(h.id, Some("RAW_DATA"), 100, 0).await.unwrap();
+        assert_eq!(read.len(), PAGES);
+        assert!(read.iter().all(|e| e.data.ends_with("is 100004 bytes")));
+        let logs = store.logs(h.id, 50).await.unwrap();
+        assert!(
+            logs.iter().any(|l| l.message.contains("waited on disk")),
+            "{logs:?}"
+        );
+    }
+
+    /// A scan record as a process that died mid-scan leaves it: unfinished,
+    /// with its first events stored and a last heartbeat `ago` in the past.
+    async fn abandoned_scan(store: &Store, ago: chrono::Duration) -> Uuid {
+        let id = Uuid::new_v4();
+        store
+            .create_scan(&ScanRecord {
+                id,
+                name: "example.com".into(),
+                target: "example.com".into(),
+                target_kind: "domain".into(),
+                status: ScanStatus::Running,
+                modules: vec!["fanout".into(), "slow_lookup".into()],
+                created: Utc::now() - chrono::Duration::hours(1),
+                started: None,
+                ended: None,
+                event_count: 0,
+            })
+            .await
+            .unwrap();
+        let root = Event::root(id, "example.com");
+        let first = Event::new(
+            id,
+            "INTERNET_NAME",
+            "example.com",
+            "spiderfootplus",
+            Some(&root),
+        );
+        store.insert_events(&[root, first]).await.unwrap();
+        sqlx::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
+            .bind((Utc::now() - ago).to_rfc3339())
+            .bind(id.to_string())
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        id
+    }
+
+    fn two_module_scanner(store: &Store) -> Scanner {
+        let mut reg = ModuleRegistry::new();
+        reg.register(Arc::new(Fanout(
+            meta_for("fanout", "INTERNET_NAME", "INTERNET_NAME"),
+            3,
+        )));
+        reg.register(Arc::new(SlowLookup(
+            meta_for("slow_lookup", "INTERNET_NAME", "IP_ADDRESS"),
+            4,
+        )));
+        Scanner::new(GlobalConfig::default(), store.clone(), reg)
+    }
+
+    #[tokio::test]
+    async fn a_scan_whose_process_died_can_be_resumed() {
+        let store = Store::open_memory().await.unwrap();
+        let id = abandoned_scan(&store, chrono::Duration::minutes(10)).await;
+        let scanner = two_module_scanner(&store);
+        let h = scanner.resume(id).await.unwrap();
+        let status = tokio::time::timeout(Duration::from_secs(10), h.wait())
+            .await
+            .unwrap();
+        assert_eq!(status, ScanStatus::Finished);
+        let ips = store.events(id, Some("IP_ADDRESS"), 10, 0).await.unwrap();
+        assert_eq!(ips.len(), 3);
+        let logs = store.logs(id, 50).await.unwrap();
+        assert!(logs
+            .iter()
+            .any(|l| l.message.contains("ended before the scan did")));
+    }
+
+    #[tokio::test]
+    async fn a_scan_running_in_another_process_is_not_resumed() {
+        let store = Store::open_memory().await.unwrap();
+        let id = abandoned_scan(&store, chrono::Duration::seconds(2)).await;
+        let scanner = two_module_scanner(&store);
+        let err = scanner.resume(id).await.err().expect("must refuse");
+        assert!(err.to_string().contains("another process"), "{err}");
+        assert_eq!(
+            store.get_scan(id).await.unwrap().unwrap().status,
+            ScanStatus::Running
+        );
+    }
+
+    #[tokio::test]
+    async fn a_scan_that_cannot_store_its_events_fails() {
+        let store = Store::open_memory().await.unwrap();
+        let mut reg = ModuleRegistry::new();
+        reg.register(Arc::new(Fanout(
+            meta_for("fanout", "INTERNET_NAME", "INTERNET_NAME"),
+            8,
+        )));
+        // One host every 100ms, so results keep arriving after the store goes.
+        reg.register(Arc::new(SlowLookup(
+            meta_for("slow_lookup", "INTERNET_NAME", "IP_ADDRESS"),
+            1,
+        )));
+        let scanner = Scanner::new(GlobalConfig::default(), store.clone(), reg);
+        let h = scanner
+            .start(ScanRequest {
+                name: None,
+                target: Target::parse("example.com").unwrap(),
+                modules: vec!["fanout".into(), "slow_lookup".into()],
+                resolve_deps: false,
+            })
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        store.pool.close().await;
+        let status = tokio::time::timeout(Duration::from_secs(15), h.wait())
+            .await
+            .unwrap();
+        // Not "finished": results were lost.
+        assert_eq!(status, ScanStatus::Failed);
+    }
+
+    #[test]
+    fn durations_read_naturally() {
+        assert_eq!(human_secs(45), "45s");
+        assert_eq!(human_secs(1800), "30m");
+        assert_eq!(human_secs(90), "1m 30s");
+        assert_eq!(human_secs(3600), "1h");
+        assert_eq!(human_secs(5400), "1h 30m");
     }
 
     #[tokio::test]

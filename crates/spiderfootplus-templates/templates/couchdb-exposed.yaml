@@ -6,6 +6,7 @@ info:
   tags: [exposure, database, couchdb, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/"]
     matchers-condition: and
     matchers:

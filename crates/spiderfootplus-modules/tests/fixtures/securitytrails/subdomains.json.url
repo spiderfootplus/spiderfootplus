@@ -1,0 +1,3 @@
+https://api.securitytrails.com/v1/domain/example.com/subdomains?children_only=false&include_inactive=true  (header APIKEY)
+Hand-written on 2026-12-05 from the service's documented answer format: a live answer needs a key.
+Re-record with your own key and trim to a few records.

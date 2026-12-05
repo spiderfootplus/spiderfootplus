@@ -71,8 +71,8 @@ fn compile(p: &str, tech: &str) -> Regex {
 }
 
 static DB: Lazy<Vec<Tech>> = Lazy::new(|| {
-    let raw: Vec<RawTech> =
-        serde_yaml::from_str(TECH_YAML).expect("fingerprints/technologies.yaml is valid");
+    let raw: Vec<RawTech> = spiderfootplus_core::yaml::from_str(TECH_YAML)
+        .expect("fingerprints/technologies.yaml is valid");
     raw.into_iter()
         .map(|r| Tech {
             headers: r
@@ -106,7 +106,8 @@ pub enum Support {
 
 static LIFECYCLE: Lazy<HashMap<String, Vec<(String, Support)>>> = Lazy::new(|| {
     let raw: HashMap<String, BTreeMap<String, String>> =
-        serde_yaml::from_str(LIFECYCLE_YAML).expect("fingerprints/lifecycle.yaml is valid");
+        spiderfootplus_core::yaml::from_str(LIFECYCLE_YAML)
+            .expect("fingerprints/lifecycle.yaml is valid");
     raw.into_iter()
         .map(|(product, branches)| {
             let v = branches

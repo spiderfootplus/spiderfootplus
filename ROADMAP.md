@@ -1,43 +1,86 @@
 # Roadmap
 
-Goal: easy for users, and powerful enough that they stop needing a separate
-recon tool, port scanner, vulnerability scanner and URL crawler alongside it.
+Goal: easy to use, and powerful enough that you stop needing a separate recon
+tool, port scanner, vulnerability scanner and URL crawler alongside it.
 
-Order: technical depth first, polish later. Launch = Web UI + CLI + API;
-SDK after.
+This file says what is done, what comes next and what is deliberately left
+out. The [changelog](CHANGELOG.md) has the detail of each release.
 
-## Phase 1 — foundation (v1.0)
+## Done
 
-- [x] Rust engine: event bus, de-dup, bounded concurrency, stop/pause/resume
-- [x] SQLite storage, scan log, per-scan config
-- [x] Target classification (domain, IP, v6, netblock, ASN, email, phone, name, username, bitcoin)
-- [x] Event-type taxonomy (170) and correlation rules (42)
-- [x] CLI: scan, scans, show, events, delete, try, modules, types, rules, templates, correlate, export, report, diff, config, completions, serve — coloured/aligned read-out on a tty, plain and pipeable when redirected
-- [x] REST API with bearer auth and SSE stream
-- [x] Legacy Python module bridge (205 modules)
-- [x] Native modules: dns_resolve, crtsh, http_probe, port_scan
-- [x] Correlation engine runs after every scan
-- [x] OpenAPI spec; CLI `--server` so CLI, UI and API share one contract
-- [x] Native modules: archive URL + parameter crawler; DNS records (MX/NS/TXT/SPF/DMARC/CAA); TLS certificate; security headers + cookies; robots/sitemap/security.txt; domain registration (whois/RDAP → registrar, contacts, dates)
-- [x] Template vulnerability scanner (own YAML format + importer for public template sets; `spiderfootplus templates`; 19 bundled checks for exposed secrets, configs and panels)
-- [x] Port scanner: port profiles (top100/top1000/full), rate limiting, service naming, protocol-aware banners (SYN mode still TODO)
-- [x] Fix API-changed legacy modules (VT v3, Etherscan v2, Censys Platform, DNSDumpster API, filemeta, zone transfer, accounts); tech fingerprinting and secrets are covered by the native `tech_detect` and `secret_scan`
-- [x] Exports: JSON, CSV, GEXF (`spiderfootplus export`, GET /api/scans/:id/export)
-- [x] Web UI: scan list, new-scan with profile + module picker, results table with filter, findings, force-graph, log, export buttons
-- [ ] Release pipeline: signed binaries Linux/macOS/Windows, Docker image
-- [x] API keys from the UI, stored encrypted
+**Engine**
+- Event bus with de-duplication, bounded concurrency, stop, pause and resume.
+- Scans always end: a time limit per scan and per module call, crashed scans
+  are closed and can be resumed, a failing disk fails the scan instead of
+  losing results.
+- Bounded memory: waiting events past a limit are kept on disk.
+- SQLite storage with paged reads, streamed exports, `prune` and scheduled
+  retention.
+- 187 event types and 47 correlation rules that grade findings with their
+  evidence.
+- Target types: domain, IPv4, IPv6, netblock, ASN, email, phone, name,
+  username, bitcoin address.
+- IPv6 addresses are followed like IPv4 ones wherever the source has IPv6
+  data.
 
-## Phase 2 — ahead
+**Collection**
+- 65 native modules: DNS (records, brute force, posture, passive DNS, PTR),
+  certificate transparency, HTTP probing and crawling, technology and WAF
+  detection with versions and end-of-life checks, CVE lookup with KEV and
+  EPSS, TLS, mail security, cloud buckets and ranges, takeover checks,
+  secrets, typosquats, breach and infostealer exposure, and more.
+- Native modules for ten third-party sources, used with your own key:
+  Shodan, VirusTotal, SecurityTrails, AlienVault OTX, AbuseIPDB, Hunter,
+  ProjectDiscovery Chaos, LeakIX, FullHunt and urlscan.io (no key needed).
+- A TCP port scanner with port profiles, rate limiting and service
+  fingerprints.
+- A template vulnerability scanner with 57 bundled checks, expression
+  matchers, raw requests and chained requests, and an importer for public
+  template sets that refuses what the engine cannot run or what does more
+  than observe.
+- 205 legacy Python modules through the bridge (`--features legacy`).
 
-- [ ] Native ports of the 30 most-used legacy modules
-- [x] Subdomain brute force with mutations, in-process (dns_brute, wildcard detection)
-- [x] HTTP technology fingerprinting (`tech_detect`: ~90 technologies from headers, cookies, markup and script URLs; versions; end-of-life check against vendor release policies)
-- [x] Multi-target scans (positional or --targets-file); scan profiles (`-p quick|standard|web|passive|full`, custom ones via `spiderfootplus profiles save`, `--set module.option=value`)
-- [x] Recurring scans with diffs and webhooks (`spiderfootplus watch <target> --every 6h`, or `--once` for cron/Task Scheduler with exit code 3 on change)
-- [x] Graph filtering, clustering, collapse in the UI
-- [x] Module health: nightly endpoint check (`spiderfootplus health`)
-- [x] Dead modules flagged in the UI (Settings → Data sources; the module picker)
-- [ ] IPv6 everywhere
-- [ ] SDK: Rust crate (semver) → Python → TypeScript, generated from OpenAPI
-- [ ] Optional LLM assist (bring your own key)
-- [ ] PostgreSQL optional backend; multi-user with roles
+**Interfaces**
+- CLI with reports (HTML, PDF, Markdown), diff, dossier, `watch` for
+  recurring scans with alerts, profiles and scope rules.
+- REST API with bearer tokens (named, read-only or full), an OpenAPI
+  document and a live event stream.
+- Web UI: live scans, grade, findings with evidence, event table,
+  relationship graph, changes since the last scan, monitors, settings.
+- MCP server for AI agents.
+- Python and TypeScript SDKs.
+- `summarize`: an executive brief written by Claude with your own key.
+- Optional Spiderfootplus Cloud push.
+
+**Distribution**
+- Release binaries for Linux, macOS and Windows with checksums and build
+  provenance, a Docker image, crates.io, Homebrew, Scoop, and a GitHub
+  Action for CI.
+
+## Next
+
+In this order:
+
+1. **More native ports of keyed sources.** Ten are native now. Censys,
+   BinaryEdge, IPinfo, GreyNoise (full API), Intelligence X, DNSDumpster,
+   BuiltWith and the rest still run through the Python bridge. Each port
+   removes the Python dependency for the people who use that source.
+2. **Benchmark results on more targets.** The comparison in
+   `docs/benchmarks` is scripted (`scripts/benchmark/bench.py`); the page
+   still reports one target.
+3. **More of the public template format.** Other protocols (DNS, TLS, TCP),
+   `json` extractors and templates that report on extraction alone.
+
+## Later
+
+- SYN port scanning (needs raw sockets and privileges; connect scanning
+  stays the default).
+- PostgreSQL as an optional backend, and multi-user access with roles.
+- A Rust client crate alongside the Python and TypeScript SDKs.
+
+## Not planned
+
+- Exploitation, credential brute forcing, or anything that changes remote
+  state. Spiderfootplus observes and reports.
+- Shipping shared API keys. Keyed sources use the operator's own key.
+- Storing plaintext credentials from breach data.

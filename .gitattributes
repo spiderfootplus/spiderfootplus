@@ -3,3 +3,7 @@ crates/spiderfootplus-modules/tests/fixtures/** -text
 
 # Legacy SpiderFoot Python modules (MIT, see NOTICE): exclude from language stats.
 modules/** linguist-vendored
+
+# Embedded in the HTML report byte for byte: the same bytes on every platform.
+crates/spiderfootplus-cli/assets/report.css text eol=lf
+crates/spiderfootplus-cli/assets/report.js text eol=lf

@@ -6,6 +6,7 @@ info:
   tags: [exposure, apache, info]
 http:
   - method: GET
+    redirects: true
     path: ["/server-info"]
     matchers-condition: and
     matchers:

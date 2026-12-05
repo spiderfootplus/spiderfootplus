@@ -6,6 +6,7 @@ info:
   tags: [exposure, backup, database]
 http:
   - method: GET
+    redirects: true
     path: ["/backup.sql", "/dump.sql", "/database.sql", "/db.sql"]
     stop-at-first-match: true
     matchers-condition: and

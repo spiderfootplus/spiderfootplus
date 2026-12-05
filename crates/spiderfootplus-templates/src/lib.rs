@@ -2,9 +2,11 @@
 //!
 //! The format is our own (see `model`), kept close enough to the common
 //! public format that the `import` module can convert existing template sets
-//! into it. Templates load from a directory at runtime; a handful of safe,
-//! no-false-positive defaults are compiled in.
+//! into it: path and raw requests, word, regex, status, size and expression
+//! (`dsl`) matchers, extractors that feed later requests. Templates load from
+//! a directory at runtime; a set of conservative defaults is compiled in.
 
+pub mod dsl;
 pub mod engine;
 pub mod import;
 pub mod model;
@@ -53,6 +55,18 @@ pub fn bundled() -> Vec<Template> {
         .iter()
         .filter_map(|(_, s)| model::parse(s).ok())
         .collect()
+}
+
+/// `base` with `extra` on top: a template in `extra` replaces the one in
+/// `base` that has its id, so a directory of your own can retune a bundled
+/// check. Sorted by id.
+pub fn with_extra(base: Vec<Template>, extra: Vec<Template>) -> Vec<Template> {
+    let mut by_id: std::collections::BTreeMap<String, Template> =
+        base.into_iter().map(|t| (t.id.clone(), t)).collect();
+    for t in extra {
+        by_id.insert(t.id.clone(), t);
+    }
+    by_id.into_values().collect()
 }
 
 include!(concat!(env!("OUT_DIR"), "/bundled_templates.rs"));

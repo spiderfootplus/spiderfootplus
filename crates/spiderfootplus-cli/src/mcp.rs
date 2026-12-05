@@ -883,7 +883,11 @@ async fn explain(store: &Store, id: Uuid, which: &Value) -> anyhow::Result<Out> 
     };
     let rules = spiderfootplus_core::correlation::bundled_rules();
     let rule = rules.iter().find(|r| r.id == f.rule_id);
-    let events = store.all_events(id).await?;
+    // Only the evidence that is shown, and the event each came from.
+    let shown = f.event_ids.len().min(25);
+    let mut events = store.events_by_ids(id, &f.event_ids[..shown]).await?;
+    let parents: Vec<Uuid> = events.iter().filter_map(|e| e.source_id).collect();
+    events.extend(store.events_by_ids(id, &parents).await?);
     let by_id: HashMap<_, _> = events.iter().map(|e| (e.id, e)).collect();
     let cut = |s: &str| -> String {
         let s: String = s.chars().take(300).collect();
@@ -901,7 +905,6 @@ async fn explain(store: &Store, id: Uuid, which: &Value) -> anyhow::Result<Out> 
             o.push_str(&format!("What it means: {d}\n"));
         }
     }
-    let shown = f.event_ids.len().min(25);
     o.push_str(&format!(
         "\nEvidence ({} events{}):\n",
         f.event_ids.len(),
@@ -962,30 +965,27 @@ async fn events(
         .unwrap_or(50)
         .clamp(1, 500) as usize;
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let all = match &ty {
-        Some(t) => store.events(id, Some(t), 1_000_000, 0).await?,
-        None => store.all_events(id).await?,
+    // Filtered and paged by the database, so a large scan is not read whole
+    // to answer one question about it.
+    let filter = spiderfootplus_core::EventFilter {
+        types: ty.as_deref(),
+        contains: contains.as_deref(),
+        with_root: false,
     };
-    let needle = contains.as_ref().map(|c| c.to_lowercase());
-    let matched: Vec<_> = all
-        .iter()
-        .filter(|e| e.event_type != "ROOT")
-        .filter(|e| match &needle {
-            Some(n) => e.data.to_lowercase().contains(n),
-            None => true,
-        })
-        .collect();
-    let page: Vec<_> = matched.iter().skip(offset).take(limit).collect();
+    let total = store.count_events(id, &filter).await?.max(0) as usize;
+    let page = store
+        .find_events(id, &filter, limit as i64, offset as i64)
+        .await?;
     if page.is_empty() {
         return Ok(Out::with(
             "No matching events.",
-            json!({ "total": matched.len(), "events": [] }),
+            json!({ "total": total, "events": [] }),
         ));
     }
     let cut = |s: &str| -> String { s.chars().take(300).collect::<String>().replace('\n', " ") };
     let mut o = format!(
         "{} matching events; showing {}-{}:\n",
-        matched.len(),
+        total,
         offset + 1,
         offset + page.len()
     );
@@ -997,7 +997,7 @@ async fn events(
             e.module
         ));
     }
-    if offset + page.len() < matched.len() {
+    if offset + page.len() < total {
         o.push_str(&format!(
             "More: call again with offset {}.\n",
             offset + page.len()
@@ -1009,7 +1009,7 @@ async fn events(
         .collect();
     Ok(Out::with(
         o,
-        json!({ "total": matched.len(), "offset": offset, "events": data }),
+        json!({ "total": total, "offset": offset, "events": data }),
     ))
 }
 

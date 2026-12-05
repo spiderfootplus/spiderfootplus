@@ -5,6 +5,7 @@ info:
   tags: [exposure, wordpress, backup]
 http:
   - method: GET
+    redirects: true
     path: ["/wp-config.php.bak", "/wp-config.php~", "/wp-config.php.save", "/.wp-config.php.swp"]
     stop-at-first-match: true
     matchers-condition: and

@@ -15,7 +15,7 @@ spiderfootplus scan example.com -p quick
 | `quick`    | The main site only: DNS, mail records, web server, headers, TLS and technology. Well under a minute. |
 | `standard` | The default when no profile is given: maps the external surface, including subdomains, common ports and exposure checks. |
 | `web`      | Web applications: subdomains from certificates, then every site's headers, TLS, technology, well-known files, exposure checks and archived URLs. |
-| `passive`  | Sends nothing to the target's own servers: certificate logs, public DNS, registration data and web archives. |
+| `passive`  | Sends nothing to the target's own servers: certificate logs, public DNS, registration data, web archives and the data sources you have keys for. |
 | `full`     | Every module and all 65,535 TCP ports. Slow and noisy; use only where you are authorised to test. |
 
 Change one option for a single scan with `--set module.option=value`

@@ -6,6 +6,171 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `scan --max-time 30m` (or `max_scan_secs` in the configuration,
+  `SPIDERFOOTPLUS_MAX_TIME` in the environment) stops a scan at a time limit
+  and keeps what it found. The scan ends as `ABORTED`, its findings are
+  worked out as usual, and `resume` continues it.
+- A module that works on one event for longer than `handler_timeout_secs`
+  (30 minutes by default; 0 turns the limit off) is abandoned and logged as
+  an error, and the scan goes on. Before, one stuck module kept a scan
+  running for good.
+- `queue_memory_mb` (256 by default) limits the memory held by events that
+  wait for a module. Past it, events wait in the database and are read back
+  when their turn comes. The scan log says how many did.
+- `spiderfootplus prune --older-than 90d` deletes old scans and gives the
+  disk space back. It keeps the newest scan of each target (`--keep N` for
+  more) and any scan that has not ended; `--dry-run` lists what would go.
+- `retention_days` (`SPIDERFOOTPLUS_RETENTION_DAYS`) makes `serve` delete
+  scans older than that on its own, with the same rules.
+- `GET /api/scans` takes `limit` and `offset` and reports the number of scans
+  in `X-Total-Count`; `GET /api/scans/{id}/events` takes `after=<event id>` to
+  continue from the last event of the page before, which stays fast deep into
+  a large scan. Both SDKs have the new parameters.
+
+- Ten native modules for third-party data sources, so these no longer need
+  the Python bridge: `shodan` (ports, software, operating system and CVEs
+  graded by CVSS score for each address, and subdomains), `virustotal`
+  (subdomains, and hosts and addresses its engines flag as malicious),
+  `securitytrails`, `projectdiscovery`, `leakix` and `fullhunt`
+  (subdomains), `alienvault` (OTX passive DNS and address threat scores),
+  `abuseipdb` (abuse reports, IPv4 and IPv6), `hunter` (e-mail addresses
+  and their owners) and `urlscan` (host names from submitted pages; no key
+  needed). Nine use your own API key (`spiderfootplus keys set <module>`,
+  the same key the legacy module of that source reads) and skip themselves
+  without one. They run in the `standard`, `passive`, `dossier` and `full`
+  profiles and each has a `health` probe. A refused key, a used-up quota
+  or an outage is reported as a module error, and the key is never printed.
+  See "Keyed sources" in the CLI reference.
+- Templates can do more of what public template sets use: expression
+  matchers (`type: dsl`, as in `status_code == 200 && contains(body, "x")`
+  or `compare_versions(version, "< 2.4.7")`), requests written out in full
+  (`raw`), `variables`, the placeholders `{{Hostname}}`, `{{Host}}`,
+  `{{Port}}`, `{{Scheme}}`, `{{Path}}` and `{{RootURL}}`, `size` matchers,
+  words written as hex, a header as a matcher's `part` (`part: location`),
+  and `kval` and `dsl` extractors. A value one request extracts can be used
+  by the next, and matchers can compare the answers to several requests
+  (`body_1`, `status_code_2`). A finding names the matchers that passed.
+  See "Write a vulnerability template".
+- `templates --dir` lists each file it leaves out, with the reason.
+- IPv6 addresses are followed where IPv4 addresses were: `geoip` locates
+  them, `internetdb` reports their open ports, software and known CVEs,
+  `reputation` checks them against the malware list and the Spamhaus IPv6
+  netblock list (new option `reputation.spam_netblock_feed_v6`),
+  `origin_discovery` tests them as origin candidates, and `scandb_pivot`
+  emits the IPv6 addresses a provider returns as `IPV6_ADDRESS`. `ip_noise`
+  and `related_domains` stay IPv4 only: their sources have no IPv6 data.
+- `scripts/benchmark/bench.py` runs the SpiderFoot comparison on a list of
+  targets and writes the tables: time, hostnames, addresses, events and
+  errors per tool, and what only one of them found. It also runs
+  Spiderfootplus alone. See "SpiderFoot and Spiderfootplus" in the docs.
+
+### Fixed
+- An open port on an IPv6 address is written `[2001:db8::1]:443`.
+  `port_scan` wrote `2001:db8::1:443`, which cannot be told from an address.
+- `dns_brute` reports the IPv6 addresses of a sub-domain it finds as well as
+  the IPv4 ones. For a host with both, it reported only IPv4.
+- `origin_discovery` no longer probes a private, loopback or link-local
+  address. A hostname that resolved to one made the scanner send requests
+  into its own network.
+- Every module that asks an outside source about an address now uses the
+  same rule for "public": carrier-grade NAT, IPv6 unique-local, link-local
+  and documentation ranges, and private IPv4 addresses written as IPv6
+  (`::ffff:10.0.0.1`), are never sent out. Several modules had a weaker
+  rule of their own.
+- `--set template_scan.templatedir=DIR` runs the templates in `DIR` on top
+  of the bundled set. The option was documented but never read, so a
+  directory of your own templates was silently ignored. A template with the
+  id of a bundled one now replaces it; a directory that does not exist or
+  holds nothing usable stops the module with the reason.
+- A template's `redirects` setting is honoured. It was read and ignored, and
+  every request followed redirects. Redirects are now followed only with
+  `redirects: true`, the default of the public format; the bundled templates
+  set it and behave as before.
+- `{{Hostname}}` in a template is the host and port. It was replaced with
+  the whole base URL.
+- A scan whose process was killed, or whose machine went down, no longer
+  stays `RUNNING` for ever. A running scan now records that it is alive every
+  few seconds; the next command that opens the database closes a scan that
+  has been silent for 90 seconds as `ABORTED`, works out its findings from
+  what it had collected, and `resume` continues it. Before, `resume` refused
+  such a scan as "still running".
+- `resume` refuses a scan that another process is still running, instead of
+  starting a second run of it.
+- `serve` stops its running scans on Ctrl+C or SIGTERM (`docker stop`) and
+  waits for them to store what they have, so they are left stopped and
+  resumable.
+- A scan that cannot write its events (a full or failing disk) retries, then
+  ends as `FAILED` with the reason in its log. Before, the events were
+  dropped with a warning and the scan still ended as `FINISHED`.
+- A panic inside the engine ends the scan as `FAILED` instead of leaving it
+  `RUNNING`.
+- Resuming a scan no longer loads all of its events into memory first.
+- Exports are written as the scan is read (`export`, `scan --out`, and
+  `GET /api/scans/{id}/export`), so exporting a large scan no longer holds
+  all of it in memory. The API export of an unknown scan is now a 404.
+- Deleting a scan also deletes its log and its saved options, which used to
+  stay in the database. Rows left by earlier deletions are removed on upgrade.
+- The MCP server and `summarize` read only the events they show, instead of
+  every event of the scan.
+- `GET /api/scans/{id}/events`, `/summary`, `/logs`, `/correlations` and
+  `/grade` answer 404 for a scan that does not exist. Before, they answered
+  with an empty list, and the grade of a missing scan was an A.
+- The `adminer-login-exposed`, `phpmyadmin-panel` and `swagger-api-docs`
+  templates no longer fire on a site whose error page repeats the requested
+  path. They now look for the markup of the page itself.
+- `GET /api/scans/{id}` reports a paused scan as `PAUSED`. It said
+  `RUNNING`, while the scan list said `PAUSED`.
+- The web UI's scan list loads the newest 100 scans and offers the older
+  ones, instead of loading every scan on each refresh.
+- A domain written with its root dot (`example.com.`) is accepted as a
+  target.
+- The GEXF export of a scan whose data holds control characters (a binary
+  service banner, for instance) is valid XML; they are written as U+FFFD.
+
+### Security
+- The debug log line for a retried request no longer includes the query
+  string, where some services (Shodan, FOFA) take the API key.
+- CSV exports no longer hand a spreadsheet a formula. Event data comes from
+  the systems that were scanned, so a page title or banner starting with
+  `=`, `@`, `+` or `-` could run as a formula when the export was opened in
+  a spreadsheet. Such cells now start with an apostrophe, which makes them
+  text. Signed numbers and phone numbers are left as they are.
+
+### Changed
+- A template the engine cannot run in full is refused with the reason
+  instead of loading and checking nothing: an unknown field, a regular
+  expression or expression that does not compile, a matcher with nothing to
+  match, a placeholder nothing fills in. A matcher on a `part` the answer
+  does not have no longer falls back to the body; it does not pass.
+- Templates only observe: a method other than `GET`, `HEAD`, `OPTIONS` or
+  `POST` is refused, and so is a request to a host other than the scan
+  target. The importer also refuses templates a public set marks as
+  intrusive or names after an attack (`intrusive`, `dos`, `fuzz`,
+  `default-login`, `rce`, `sqli`, `xss`, `lfi`, ...), and it now reads the
+  structure of a template instead of looking for words in its text.
+- A finding from a template shows at most five values per extractor and 120
+  characters of each.
+- A legacy module whose native port is loaded (`sfp_shodan` beside
+  `shodan`; also `sfp_certspotter`, `sfp_gravatar` and `sfp_whois`, whose
+  native modules already existed) is no longer picked by a use case, a
+  profile or dependency resolution, so one key is not spent twice on the
+  same source. It still runs when named with `-m`.
+- The `passive` profile includes the keyed sources above.
+- YAML (the configuration, correlation rules, profiles, fingerprints and
+  templates) is read with `serde-saphyr` in place of `serde_yaml`, which is
+  no longer maintained. Files load as before; the wording of an error in a
+  file is different, and still names the line.
+- The DNS library is `hickory-resolver` 0.26, built without DNS over TLS,
+  which the scanner never used. That takes an old TLS stack out of the
+  binary.
+- The `cargo-deny` check passes again. The two upstream advisories that
+  cannot be fixed on Rust 1.89 are listed in `deny.toml`, each with the
+  reason it does not affect the scanner; the 21 others that were listed went
+  away with the DNS library's old TLS stack.
+- The release workflow publishes the crates one at a time and skips a version
+  that is already on crates.io, so a failed release job can be run again.
+
 ## [0.10.0] - 2026-12-05
 
 ### Changed

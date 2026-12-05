@@ -64,6 +64,9 @@ of that:
 
 - `wait` blocks until a scan is finished, aborted or failed;
 - `iter_events` / `iterEvents` pages through every event of a scan;
+- `events(..., after=<event id>)` continues from the last event of the page
+  before, which stays fast however far into a large scan you are, and
+  `scans(limit=, offset=)` reads the scan list a page at a time;
 - `stream` yields events live while a scan runs; if the client falls behind,
   it reads the missed ones back from the stored events, so each comes once.
 

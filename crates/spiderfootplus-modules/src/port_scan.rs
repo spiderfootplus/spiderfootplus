@@ -234,14 +234,16 @@ impl Module for PortScan {
             if ctx.is_cancelled() {
                 break;
             }
+            // An IPv6 address goes in brackets in front of a port.
+            let at = crate::net::with_port(&ip, port);
             let label = match service(port) {
-                Some(svc) => format!("{ip}:{port} ({svc})"),
-                None => format!("{ip}:{port}"),
+                Some(svc) => format!("{at} ({svc})"),
+                None => at.clone(),
             };
             let open = ctx.emit("TCP_PORT_OPEN", label, event).await;
             if let Some(b) = banner {
                 if !b.is_empty() {
-                    ctx.emit("TCP_PORT_OPEN_BANNER", format!("{ip}:{port} {b}"), &open)
+                    ctx.emit("TCP_PORT_OPEN_BANNER", format!("{at} {b}"), &open)
                         .await;
                 }
             }

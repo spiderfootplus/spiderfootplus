@@ -6,6 +6,7 @@ info:
   tags: [exposure, panel, monitoring]
 http:
   - method: GET
+    redirects: true
     path: ["/graph", "/"]
     stop-at-first-match: true
     matchers-condition: and

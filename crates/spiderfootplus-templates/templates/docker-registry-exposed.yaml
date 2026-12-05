@@ -6,6 +6,7 @@ info:
   tags: [exposure, docker, registry, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/v2/_catalog"]
     matchers-condition: and
     matchers:

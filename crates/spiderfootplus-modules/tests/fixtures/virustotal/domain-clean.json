@@ -1,0 +1,21 @@
+{
+ "data": {
+  "id": "example.com",
+  "type": "domain",
+  "links": {
+   "self": "https://www.virustotal.com/api/v3/domains/example.com"
+  },
+  "attributes": {
+   "last_analysis_stats": {
+    "harmless": 68,
+    "malicious": 0,
+    "suspicious": 0,
+    "undetected": 25,
+    "timeout": 0
+   },
+   "reputation": 12,
+   "registrar": "RESERVED-Internet Assigned Numbers Authority",
+   "tld": "com"
+  }
+ }
+}

@@ -100,14 +100,6 @@ fn is_same_site(base: &Fp, cand: &Fp) -> bool {
         && within(base.body_len, cand.body_len, 0.05)
 }
 
-/// Format an IP for use as a URL host (IPv6 needs brackets).
-fn url_host(ip: IpAddr) -> String {
-    match ip {
-        IpAddr::V6(_) => format!("[{ip}]"),
-        IpAddr::V4(_) => ip.to_string(),
-    }
-}
-
 /// The CDN-fronted baseline we compare candidates against. `None` means origin
 /// discovery does not apply (target is an IP, or its site is not behind a CDN).
 struct Baseline {
@@ -162,7 +154,7 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         categories: ["Crawling and Scanning"],
         use_cases: [UseCase::Footprint, UseCase::Investigate],
         flags: ["slow", "rawtcp"],
-        watched: ["IP_ADDRESS"],
+        watched: ["IP_ADDRESS", "IPV6_ADDRESS"],
         produced: ["VULNERABILITY_CVE_MEDIUM"],
         options: [
             ("max_candidates", "16", "Stop after probing this many candidate IPs")
@@ -180,7 +172,7 @@ impl OriginDiscovery {
         ip: IpAddr,
         host: &str,
     ) -> Option<(Fp, Vec<(String, String)>)> {
-        let url = format!("{scheme}://{}/", url_host(ip));
+        let url = format!("{scheme}://{}/", crate::net::url_host(&ip));
         let resp = PROBE.get(&url).header("Host", host).send().await.ok()?;
         let status = resp.status().as_u16();
         let headers: Vec<(String, String)> = resp
@@ -225,6 +217,11 @@ impl Module for OriginDiscovery {
         let Ok(ip) = event.data.trim().parse::<IpAddr>() else {
             return Ok(());
         };
+        // An origin is a public address. A name that resolves to a private
+        // or loopback one must not make the scanner probe its own network.
+        if !crate::net::is_public(&ip) {
+            return Ok(());
+        }
         // A CDN edge address trivially returns the fronted page — never an origin.
         if cdn::edge_provider(ip).is_some() {
             return Ok(());
@@ -324,11 +321,5 @@ mod tests {
         assert!(!is_same_site(&base, &fp(200, None, 6_000)));
         // Too-small title-less pages are not trusted (avoids matching stubs).
         assert!(!is_same_site(&fp(200, None, 100), &fp(200, None, 100)));
-    }
-
-    #[test]
-    fn ipv6_url_host_is_bracketed() {
-        assert_eq!(url_host("2606:4700::1".parse().unwrap()), "[2606:4700::1]");
-        assert_eq!(url_host("203.0.113.5".parse().unwrap()), "203.0.113.5");
     }
 }

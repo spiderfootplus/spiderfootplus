@@ -9,6 +9,7 @@ info:
   tags: [exposure, kubernetes, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/version"]
     matchers-condition: and
     matchers:

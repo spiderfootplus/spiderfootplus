@@ -12,12 +12,15 @@
 //!     lets later stages discount it as noise rather than a real attacker.
 //!   * not observed → silence.
 //!
+//! IPv4 only: the community lookup has no data on IPv6 addresses.
+//!
 //! Keyed: the source needs a free API key, so the module opts out when none is set.
 //! Passive — one lookup per IP against the public API, never a packet to the target.
 //! The weekly free quota is small, so it runs only in deeper (`investigate`) scans and
 //! caps how many IPs it will spend on.
 
 use crate::module_meta;
+use crate::net::is_public;
 use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use serde_json::Value;
@@ -60,21 +63,6 @@ pub fn parse_noise(body: &str) -> Option<Noise> {
         classification,
         name,
     })
-}
-
-fn is_public(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.is_multicast())
-        }
-        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast()),
-    }
 }
 
 #[derive(Default)]

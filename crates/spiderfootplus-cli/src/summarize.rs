@@ -45,7 +45,13 @@ language; no marketing tone.";
 /// The scan, condensed into what the brief needs.
 pub async fn digest(store: &Store, scan: Uuid) -> anyhow::Result<Value> {
     let rep = crate::report::gather(store, scan).await?;
-    let events = store.all_events(scan).await?;
+    // Only the evidence the brief quotes, not the whole scan.
+    let quoted: Vec<uuid::Uuid> = rep
+        .findings
+        .iter()
+        .flat_map(|c| c.event_ids.iter().take(EVIDENCE_PER_FINDING).copied())
+        .collect();
+    let events = store.events_by_ids(scan, &quoted).await?;
     let by_id: std::collections::HashMap<_, _> = events.iter().map(|e| (e.id, e)).collect();
     let rules = spiderfootplus_core::correlation::bundled_rules();
     let (grade, score) = spiderfootplus_core::correlation::grade(&rep.findings);

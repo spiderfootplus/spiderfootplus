@@ -85,30 +85,7 @@ impl Owner {
 
 /// Addresses no registry will answer for.
 pub fn is_public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v) => {
-            let o = v.octets();
-            !(v.is_private()
-                || v.is_loopback()
-                || v.is_link_local()
-                || v.is_broadcast()
-                || v.is_unspecified()
-                || v.is_documentation()
-                || v.is_multicast()
-                || (o[0] == 100 && (64..128).contains(&o[1])) // 100.64.0.0/10 shared
-                || o[0] == 0
-                || o[0] >= 240)
-        }
-        IpAddr::V6(v) => {
-            let s = v.segments();
-            !(v.is_loopback()
-                || v.is_unspecified()
-                || v.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // unique local
-                || (s[0] & 0xffc0) == 0xfe80 // link local
-                || (s[0] == 0x2001 && s[1] == 0x0db8)) // documentation
-        }
-    }
+    crate::net::is_public(&ip)
 }
 
 fn vcard<'a>(entity: &'a Value, prop: &str) -> Option<&'a Value> {

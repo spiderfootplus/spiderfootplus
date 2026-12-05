@@ -2,12 +2,9 @@
 //! async resolver (no per-lookup thread, shared cache, honours configured
 //! upstream servers).
 
+use crate::dns::{Dns, Setup};
 use crate::module_meta;
 use async_trait::async_trait;
-use hickory_resolver::config::{
-    LookupIpStrategy, NameServerConfigGroup, ResolverConfig, ResolverOpts,
-};
-use hickory_resolver::TokioAsyncResolver;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::net::IpAddr;
@@ -16,7 +13,7 @@ use tokio::sync::OnceCell;
 
 pub struct DnsResolve {
     meta: ModuleMeta,
-    resolver: Arc<OnceCell<TokioAsyncResolver>>,
+    resolver: Arc<OnceCell<Dns>>,
 }
 
 impl Default for DnsResolve {
@@ -50,20 +47,15 @@ static DEFAULT_SERVERS: Lazy<Vec<IpAddr>> = Lazy::new(|| {
 });
 
 impl DnsResolve {
-    async fn resolver(&self) -> &TokioAsyncResolver {
+    async fn resolver(&self) -> &Dns {
         self.resolver
             .get_or_init(|| async {
-                let group = NameServerConfigGroup::from_ips_clear(&DEFAULT_SERVERS, 53, true);
-                let cfg = ResolverConfig::from_parts(None, vec![], group);
-                let mut opts = ResolverOpts::default();
-                opts.cache_size = 4096;
-                opts.attempts = 2;
-                opts.timeout = std::time::Duration::from_secs(4);
-                // Ask for both families. The default (IPv4, then IPv6 only
-                // when there is no IPv4) hid every dual-stack host's IPv6
-                // addresses.
-                opts.ip_strategy = LookupIpStrategy::Ipv4AndIpv6;
-                TokioAsyncResolver::tokio(cfg, opts)
+                Dns::new(
+                    Setup::new(DEFAULT_SERVERS.to_vec())
+                        .timeout(std::time::Duration::from_secs(4))
+                        .attempts(2)
+                        .cache_size(4096),
+                )
             })
             .await
     }
@@ -81,10 +73,10 @@ impl Module for DnsResolve {
             "INTERNET_NAME" | "AFFILIATE_INTERNET_NAME" | "CO_HOSTED_SITE" => {
                 let host = event.data.trim_end_matches('.');
                 let affiliate = !ctx.is_on_target_host(host);
-                match r.lookup_ip(host).await {
+                match r.addresses(host).await {
                     Ok(ips) => {
                         let mut any = false;
-                        for ip in ips.iter() {
+                        for ip in ips.iter().copied() {
                             any = true;
                             let t = match (ip.is_ipv6(), affiliate) {
                                 (false, false) => "IP_ADDRESS",
@@ -128,14 +120,14 @@ impl Module for DnsResolve {
                     Ok(i) => i,
                     Err(_) => return Ok(()),
                 };
-                if let Ok(names) = r.reverse_lookup(ip).await {
+                if let Ok(names) = r.names_of(ip).await {
                     for n in names.iter() {
-                        let name = n.to_utf8().trim_end_matches('.').to_lowercase();
+                        let name = n.trim_end_matches('.').to_lowercase();
                         if ctx.opt_bool("validatereverse") {
                             let ok = r
-                                .lookup_ip(name.as_str())
+                                .addresses(name.as_str())
                                 .await
-                                .map(|l| l.iter().any(|a| a == ip))
+                                .map(|l| l.contains(&ip))
                                 .unwrap_or(false);
                             if !ok {
                                 continue;

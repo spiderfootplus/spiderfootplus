@@ -9,28 +9,12 @@
 //! cloud/CDN AS announces thousands of prefixes that do not belong to the target.
 
 use crate::module_meta;
+use crate::net::is_public;
 use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use serde_json::Value;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::net::IpAddr;
-
-/// Public, routable addresses only.
-fn is_public(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.octets()[0] == 0
-                || v4.octets()[0] >= 224)
-        }
-        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified()),
-    }
-}
 
 /// (prefix, [asn]) from a RIPEstat network-info response. ASNs arrive as strings
 /// or numbers depending on the field, so accept both.

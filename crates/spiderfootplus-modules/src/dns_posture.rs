@@ -14,12 +14,9 @@
 //! The AXFR wire format is built and parsed here so the logic is unit-tested; the live
 //! transfer is confirmed against real name servers.
 
+use crate::dns::{Dns, RecordType, Setup};
 use crate::module_meta;
 use async_trait::async_trait;
-use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig, ResolverOpts};
-use hickory_resolver::error::ResolveErrorKind;
-use hickory_resolver::proto::rr::RecordType;
-use hickory_resolver::TokioAsyncResolver;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use spiderfootplus_templates::Severity;
@@ -67,7 +64,7 @@ pub fn axfr_succeeded(resp: &[u8]) -> bool {
 }
 
 pub struct DnsPosture {
-    resolver: Arc<OnceCell<TokioAsyncResolver>>,
+    resolver: Arc<OnceCell<Dns>>,
     servers: Vec<IpAddr>,
 }
 
@@ -102,27 +99,21 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
 });
 
 impl DnsPosture {
-    async fn resolver(&self) -> &TokioAsyncResolver {
+    async fn resolver(&self) -> &Dns {
         self.resolver
             .get_or_init(|| async {
-                let group = NameServerConfigGroup::from_ips_clear(&self.servers, 53, true);
-                let cfg = ResolverConfig::from_parts(None, vec![], group);
-                let mut opts = ResolverOpts::default();
-                opts.timeout = Duration::from_secs(4);
-                TokioAsyncResolver::tokio(cfg, opts)
+                Dns::new(
+                    Setup::new(self.servers.clone())
+                        .timeout(Duration::from_secs(4))
+                        .attempts(2),
+                )
             })
             .await
     }
 
     /// Records of a type; Ok(empty) = answered none, Err = no answer.
     async fn records(&self, name: &str, rt: RecordType) -> Result<Vec<String>, ()> {
-        match self.resolver().await.lookup(name, rt).await {
-            Ok(l) => Ok(l.iter().map(|r| r.to_string()).collect()),
-            Err(e) => match e.kind() {
-                ResolveErrorKind::NoRecordsFound { .. } => Ok(Vec::new()),
-                _ => Err(()),
-            },
-        }
+        crate::dns::or_none(self.resolver().await.records(name, rt).await).map_err(|_| ())
     }
 
     async fn finding(&self, sev: Severity, msg: String, ctx: &ModuleCtx, src: &Event) {

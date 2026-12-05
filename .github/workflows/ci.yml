@@ -63,6 +63,7 @@ jobs:
           node-version: "18"
       # Every route in openapi.yaml must have a method in both SDKs.
       - run: python sdks/check_routes.py
+      - run: python -I scripts/benchmark/test_bench.py
       - run: python -m unittest discover -s tests
         working-directory: sdks/python
       - run: npm ci && npm test
@@ -81,3 +82,44 @@ jobs:
       - run: ./target/debug/spiderfootplus --legacy modules/legacy modules | tail -1
       - run: ./target/debug/spiderfootplus --legacy modules/legacy try sfp_email TARGET_WEB_CONTENT "a@example.com" --target example.com
       - run: python -I modules/tests/legacy_ports.py modules
+      # The bridge itself: the Python side alone, then through the scan engine.
+      - run: python -I modules/tests/test_bridge.py modules
+      - run: cargo test -p spiderfootplus-python --features legacy --locked
+
+  ui:
+    name: web ui
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # Static checks and unit tests of the UI's scripts; no dependencies.
+      - run: node --test crates/spiderfootplus-api/tests/ui/lint.test.mjs crates/spiderfootplus-api/tests/ui/lib.test.mjs
+      # Every page opened in headless Chrome against a real server.
+      - run: cargo build -p spiderfootplus --locked
+      - run: node crates/spiderfootplus-api/tests/ui/smoke.mjs --require
+
+  coverage:
+    # How much of the code the tests run, in the job summary. A report, not a
+    # gate: it never fails a pull request on a number.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
+      - run: cargo install cargo-llvm-cov --locked
+      - run: cargo llvm-cov --workspace --locked --summary-only | tee coverage.txt
+      - name: Summary
+        run: |
+          {
+            echo "### Test coverage"
+            echo
+            echo '```'
+            cat coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

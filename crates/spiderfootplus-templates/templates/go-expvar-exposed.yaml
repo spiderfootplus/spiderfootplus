@@ -9,6 +9,7 @@ info:
   tags: [exposure, debug, golang, misconfig]
 http:
   - method: GET
+    redirects: true
     path: ["/debug/vars"]
     matchers-condition: and
     matchers:

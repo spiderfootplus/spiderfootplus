@@ -12,12 +12,9 @@
 //! host, never the target's own servers. The SPF-limit counting and policy parsing are
 //! pure functions (unit-tested); the DNS answers are confirmed on a live resolver.
 
+use crate::dns::{Dns, RecordType, Setup};
 use crate::module_meta;
 use async_trait::async_trait;
-use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig, ResolverOpts};
-use hickory_resolver::error::ResolveErrorKind;
-use hickory_resolver::proto::rr::RecordType;
-use hickory_resolver::TokioAsyncResolver;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use spiderfootplus_templates::Severity;
@@ -97,7 +94,7 @@ fn spf_of(txts: &[String]) -> Option<String> {
 }
 
 pub struct MailSecurity {
-    resolver: Arc<OnceCell<TokioAsyncResolver>>,
+    resolver: Arc<OnceCell<Dns>>,
     servers: Vec<IpAddr>,
 }
 
@@ -133,28 +130,22 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
 });
 
 impl MailSecurity {
-    async fn resolver(&self) -> &TokioAsyncResolver {
+    async fn resolver(&self) -> &Dns {
         self.resolver
             .get_or_init(|| async {
-                let group = NameServerConfigGroup::from_ips_clear(&self.servers, 53, true);
-                let cfg = ResolverConfig::from_parts(None, vec![], group);
-                let mut opts = ResolverOpts::default();
-                opts.timeout = std::time::Duration::from_secs(4);
-                opts.attempts = 2;
-                TokioAsyncResolver::tokio(cfg, opts)
+                Dns::new(
+                    Setup::new(self.servers.clone())
+                        .timeout(std::time::Duration::from_secs(4))
+                        .attempts(2),
+                )
             })
             .await
     }
 
     /// TXT values for a name. Ok(empty) = answered none; Err = no answer.
     async fn txt(&self, name: &str) -> Result<Vec<String>, ()> {
-        match self.resolver().await.lookup(name, RecordType::TXT).await {
-            Ok(l) => Ok(l.iter().map(|r| r.to_string()).collect()),
-            Err(e) => match e.kind() {
-                ResolveErrorKind::NoRecordsFound { .. } => Ok(Vec::new()),
-                _ => Err(()),
-            },
-        }
+        crate::dns::or_none(self.resolver().await.records(name, RecordType::TXT).await)
+            .map_err(|_| ())
     }
 
     /// Total SPF DNS-lookup count, following includes/redirects with a visited
@@ -190,10 +181,11 @@ impl MailSecurity {
     /// unreachable or the zone does not exist — in which case a "missing MTA-STS"
     /// or SPF verdict would be a false alarm, and we stay silent instead.
     async fn resolves(&self, domain: &str) -> bool {
-        matches!(
-            self.resolver().await.lookup(domain, RecordType::NS).await,
-            Ok(l) if l.iter().next().is_some()
-        )
+        self.resolver()
+            .await
+            .records(domain, RecordType::NS)
+            .await
+            .is_ok()
     }
 
     async fn finding(&self, sev: Severity, msg: String, ctx: &ModuleCtx, src: &Event) {

@@ -5,6 +5,7 @@ info:
   tags: [exposure, logs]
 http:
   - method: GET
+    redirects: true
     path: ["/debug.log", "/error.log", "/laravel.log", "/storage/logs/laravel.log", "/logs/error.log"]
     stop-at-first-match: true
     matchers-condition: and

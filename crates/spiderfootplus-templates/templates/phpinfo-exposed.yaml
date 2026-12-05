@@ -5,6 +5,7 @@ info:
   tags: [exposure, php]
 http:
   - method: GET
+    redirects: true
     path: ["/phpinfo.php", "/info.php", "/php_info.php"]
     stop-at-first-match: true
     matchers-condition: and

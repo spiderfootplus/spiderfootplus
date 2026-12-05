@@ -27,6 +27,7 @@ spiderfootplus scan <target...> [-p profile] [-m modules] [-u use-case] [--set m
 * `-f, --targets-file` — read targets from a file (one per line, `#` comments).
 * `-j, --jobs` — scan this many targets at once (default 1). With more than one target, each prints a one-line result as it finishes; the full dashboard is used for a single target.
 * `--out` — after the scan, write a full export; format from the extension (`.json/.csv/.gexf/.sarif`).
+* `--max-time DURATION` — stop each scan after this long (`30m`, `2h`, `1h30m`) and keep what it found. The scan ends as `ABORTED`, its findings are still worked out, and `resume` continues it. Default: no limit.
 * `--fail-on SEVERITY` — exit with code 5 when a finding of that severity or worse turns up (`critical`, `high`, `medium`, `low`, `info`); see [Attack surface in CI](../guides/ci.md).
 
 ## profiles / watch
@@ -108,13 +109,27 @@ headless Chrome, Edge or Chromium — Edge ships with Windows, so this usually
 works with no setup; set `SPIDERFOOTPLUS_CHROME` to a browser's path to choose one. If
 no browser is found, the HTML is written instead so you can Print → Save as PDF.
 
-## delete / export / correlate
+## delete / prune / export / correlate
 
 ```sh
 spiderfootplus delete <scan-id> [-y]           # -y skips the prompt
+spiderfootplus prune --older-than 90d --dry-run   # list what would go
+spiderfootplus prune --older-than 90d [-y]     # delete old scans, shrink the database
 spiderfootplus export <scan-id> -o json|csv|gexf|sarif [--out file]
 spiderfootplus correlate <scan-id>             # re-run correlation rules
 ```
+
+`prune` deletes scans created longer ago than `--older-than` (`90d`, `12h`,
+`30d12h`) and then gives the freed space back to the disk. It keeps the newest
+scan of each target whatever its age, so `diff` and `watch` always have a scan
+to compare with; `--keep 3` keeps the newest three. A scan that has not ended
+is never deleted. `--no-vacuum` skips shrinking the file (the space is reused
+by later scans), and `--json` prints what was deleted. It works on the local
+database, not with `--server`; a server prunes on a schedule with
+[`retention_days`](../reference/configuration.md#settings).
+
+`export` writes the scan as it reads it, so a scan with millions of events
+exports in constant memory.
 
 ## try
 
@@ -130,7 +145,7 @@ spiderfootplus try crtsh DOMAIN_NAME example.com
 
 Check that each module's outside data source still answers. Every module that
 depends on a third-party source is run on one known-good input (the probes
-live in `crates/spiderfootplus-cli/health_probes.yaml`) and graded:
+live in `crates/spiderfootplus-core/health_probes.yaml`) and graded:
 
 | status | meaning |
 | --- | --- |
@@ -685,7 +700,7 @@ spiderfootplus scan example.com -m cloud_buckets
 ```
 
 **`reputation` — blocklist / threat-intel check.** Part of the `passive` profile.
-Checks the domain, every discovered host and every IP against public threat feeds —
+Checks the domain, every discovered host and every IP (IPv4 and IPv6) against public threat feeds —
 known-malware URLs, phishing URLs, malware command-and-control IPs, and spam /
 hijacked netblocks — and flags any match (`MALICIOUS_INTERNET_NAME`,
 `MALICIOUS_IPADDR`, `BLACKLISTED_IPADDR`, plus a finding). A clean target produces
@@ -825,3 +840,66 @@ itself rather than failing the scan.
 spiderfootplus keys set cms_detect           # whatcms.org API key
 spiderfootplus scan example.com -m cms_detect
 ```
+
+## Keyed sources
+
+Ten native modules read a third-party service. Nine of them use **your own
+API key** and skip themselves when none is set, so a scan without keys runs
+as before; `urlscan` needs no key. All ten are passive: they ask the service
+about the target and never contact the target, and their requests go through
+the configured proxy.
+
+| Module | Source | What it asks | What it reports |
+| --- | --- | --- | --- |
+| `shodan` | Shodan | the host record of each address; the domain's DNS data | open TCP and UDP ports, software with versions, operating system, reverse names, CVEs graded by CVSS score, subdomains |
+| `virustotal` | VirusTotal API v3 | the domain's subdomains; the engines' verdict on each host and address | subdomains, `MALICIOUS_INTERNET_NAME`, `MALICIOUS_IPADDR` |
+| `securitytrails` | SecurityTrails | the domain's subdomains, current and historic | subdomains |
+| `alienvault` | AlienVault OTX | passive DNS for the domain; the reputation of each address | subdomains, `MALICIOUS_IPADDR` |
+| `abuseipdb` | AbuseIPDB | abuse reports against each address, IPv4 and IPv6 | `MALICIOUS_IPADDR` |
+| `hunter` | Hunter | e-mail addresses published for the domain | `EMAILADDR`, `EMAILADDR_GENERIC`, `HUMAN_NAME` |
+| `projectdiscovery` | ProjectDiscovery Chaos | the domain's subdomains | subdomains |
+| `leakix` | LeakIX | the domain's subdomains | subdomains |
+| `fullhunt` | FullHunt | the domain's subdomains | subdomains |
+| `urlscan` | urlscan.io | pages on the domain that people submitted for scanning | subdomains |
+
+```sh
+spiderfootplus keys set shodan                  # prompts for the key; stored encrypted
+SPIDERFOOTPLUS_API_KEY_VIRUSTOTAL=... spiderfootplus scan example.com    # or from the environment
+spiderfootplus try shodan IP_ADDRESS 1.1.1.1    # one module on one input
+spiderfootplus health -m shodan,virustotal      # do the keys work?
+spiderfootplus providers --free                 # which sources have a free plan
+```
+
+They run in the `standard`, `passive`, `dossier` and `full` profiles. The key
+is named after the module, and the legacy module of the same source
+(`sfp_shodan`) reads the same key.
+
+Things to know:
+
+- **Quotas are yours.** Each module asks once per domain or address and caps
+  what it asks (`max_ips`, `max_lookups`, `max_pages`, `max_results`). Change
+  a cap with `--set`, for example `--set hunter.max_pages=1`.
+- **`virustotal` is slow on a free key.** The public API allows four requests
+  a minute, so requests are spaced 15.5 seconds apart and a scan makes at most
+  40 of them. With a premium key: `--set virustotal.delay_ms=0 --set
+  virustotal.max_lookups=500`. A host or address is reported when at least
+  three engines flag it (`min_engines`).
+- **`shodan` infers most CVEs** from the version a service announces. Each
+  finding says whether Shodan verified it; a patched build that keeps its
+  version string is listed anyway. The subdomain lookup costs one Shodan query
+  credit per domain; a key without credits is refused there (the module logs
+  it) and still gets host records. Turn it off with `--set
+  shodan.subdomains=false`.
+- **`abuseipdb` and `alienvault` skip CDN edge addresses**, where a bad
+  reputation belongs to some other tenant. `abuseipdb` reports an address at
+  an abuse confidence score of 50 or more (`min_score`), `alienvault` at an
+  OTX threat score of 2 or more (`min_threat_score`).
+- **`hunter` spends one search credit per page** of results: ten addresses a
+  page on the free plan (`page_size`), three pages at most (`max_pages`).
+- **`urlscan` takes host names only.** The pages people submit carry links
+  with session tokens and reset codes; none of those URLs becomes an event.
+- **Private addresses are never sent** to any of these services.
+- **A refused key, a used-up quota or an outage is an error** recorded
+  against the module, shown in the scan's module health, never read as
+  "nothing found". The key itself is never printed, logged or stored with the
+  scan.

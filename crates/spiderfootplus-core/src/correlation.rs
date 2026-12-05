@@ -204,7 +204,7 @@ pub fn load_rules(dir: &Path) -> (Vec<Rule>, Vec<(String, String)>) {
 }
 
 pub fn parse_rule(yaml: &str) -> Result<Rule, String> {
-    serde_yaml::from_str(yaml).map_err(|e| e.to_string())
+    crate::yaml::from_str(yaml)
 }
 
 /// Bundled rules (37 carried over from the legacy rule set), compiled in so a

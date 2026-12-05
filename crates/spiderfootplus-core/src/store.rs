@@ -20,6 +20,14 @@ use uuid::Uuid;
 mod admin;
 pub use admin::{ApiToken, MonitorRun};
 
+/// The time type the store's records and queries use.
+pub type Timestamp = DateTime<Utc>;
+
+/// The time `days` days before now, for crates that do not use chrono.
+pub fn days_ago(days: i64) -> Timestamp {
+    Utc::now() - chrono::Duration::days(days)
+}
+
 /// A time as RFC 3339 (UTC), for crates that do not use chrono themselves.
 pub fn rfc3339(t: std::time::SystemTime) -> String {
     DateTime::<Utc>::from(t).to_rfc3339()
@@ -210,7 +218,35 @@ const MIGRATIONS: &[&str] = &[
         last_used TEXT
     );
     "#,
+    // 3: a running scan writes the time here every few seconds, so a scan
+    // whose process died can be told from one that is still running.
+    r#"
+    ALTER TABLE scan ADD COLUMN heartbeat TEXT;
+    "#,
+    // 4: deleting a scan used to leave its log lines and stored options
+    // behind (those tables have no foreign key). Remove what is orphaned.
+    r#"
+    DELETE FROM scan_log WHERE scan_id NOT IN (SELECT id FROM scan);
+    DELETE FROM scan_config WHERE scan_id NOT IN (SELECT id FROM scan);
+    "#,
 ];
+
+/// Which events of a scan a query returns.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EventFilter<'a> {
+    /// Event types, comma-separated; every type when `None` or empty.
+    pub types: Option<&'a str>,
+    /// Text the event's data must contain (ASCII letters in either case).
+    pub contains: Option<&'a str>,
+    /// Include the scan's `ROOT` event.
+    pub with_root: bool,
+}
+
+/// How often a running scan writes its heartbeat.
+pub const HEARTBEAT_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+/// A scan that is not finished and has not written a heartbeat for this long
+/// has lost its process.
+pub const HEARTBEAT_STALE: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// Rows per multi-row INSERT (12 values each, well under SQLite's limit).
 const INSERT_CHUNK: usize = 400;
@@ -268,7 +304,13 @@ impl Store {
             .max_connections(8)
             .connect_with(opts.create_if_missing(false).read_only(true))
             .await?;
-        Ok(Self { pool, read })
+        let store = Self { pool, read };
+        // A scan left unfinished by a process that has gone is closed here,
+        // so every command sees it as stopped and `resume` can continue it.
+        if let Err(e) = store.recover_interrupted().await {
+            tracing::warn!("checking for interrupted scans failed: {e:#}");
+        }
+        Ok(store)
     }
 
     pub async fn open_memory() -> anyhow::Result<Self> {
@@ -313,6 +355,83 @@ impl Store {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// Record that the scan's process is alive. See [`HEARTBEAT_EVERY`].
+    pub async fn heartbeat(&self, id: Uuid) -> anyhow::Result<()> {
+        sqlx::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
+            .bind(Utc::now().to_rfc3339())
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Mark every unfinished scan whose process has gone (no heartbeat for
+    /// `stale`) as aborted, ending when it was last heard from. Returns the
+    /// scans closed this way. Their events stay, so `resume` continues them.
+    pub async fn close_interrupted(&self, stale: std::time::Duration) -> anyhow::Result<Vec<Uuid>> {
+        let cutoff = (Utc::now()
+            - chrono::Duration::from_std(stale).unwrap_or(chrono::Duration::zero()))
+        .to_rfc3339();
+        let rows = sqlx::query(
+            "SELECT id, COALESCE(heartbeat, started, created) AS last FROM scan \
+             WHERE status IN ('CREATED','RUNNING','PAUSED','STOPPING') \
+             AND COALESCE(heartbeat, started, created) < ?",
+        )
+        .bind(&cutoff)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut closed = Vec::new();
+        for r in rows {
+            let sid: String = r.get("id");
+            let last: String = r.get("last");
+            let Ok(id) = Uuid::parse_str(&sid) else {
+                continue;
+            };
+            // Only if it is still unfinished: its process may have ended it
+            // between the two statements.
+            let done = sqlx::query(
+                "UPDATE scan SET status='ABORTED', ended=? WHERE id=? \
+                 AND status IN ('CREATED','RUNNING','PAUSED','STOPPING')",
+            )
+            .bind(&last)
+            .bind(&sid)
+            .execute(&self.pool)
+            .await?;
+            if done.rows_affected() == 0 {
+                continue;
+            }
+            let _ = self
+                .log(
+                    id,
+                    "spiderfootplus",
+                    "ERROR",
+                    "the process running this scan ended before the scan did; \
+                     what it had found is kept, and `resume` continues it",
+                )
+                .await;
+            closed.push(id);
+        }
+        Ok(closed)
+    }
+
+    /// Close scans whose process has gone ([`Store::close_interrupted`]) and
+    /// run the correlation rules over what each had collected, as a scan
+    /// that is stopped by hand gets.
+    pub async fn recover_interrupted(&self) -> anyhow::Result<Vec<Uuid>> {
+        let closed = self.close_interrupted(HEARTBEAT_STALE).await?;
+        for id in &closed {
+            match crate::correlation::correlate_scan(self, *id).await {
+                Ok(found) => {
+                    let _ = self.replace_correlations(*id, &found).await;
+                }
+                Err(e) => {
+                    tracing::warn!(scan = %id, "correlating an interrupted scan failed: {e:#}")
+                }
+            }
+        }
+        Ok(closed)
     }
 
     pub async fn set_status(&self, id: Uuid, status: ScanStatus) -> anyhow::Result<()> {
@@ -534,10 +653,31 @@ impl Store {
     }
 
     pub async fn list_scans(&self) -> anyhow::Result<Vec<ScanRecord>> {
-        let rows = sqlx::query("SELECT * FROM scan ORDER BY created DESC")
+        let rows = sqlx::query("SELECT * FROM scan ORDER BY created DESC, id")
             .fetch_all(&self.read)
             .await?;
         rows.iter().map(Self::row_to_scan).collect()
+    }
+
+    /// One page of scans, newest first.
+    pub async fn list_scans_page(
+        &self,
+        limit: i64,
+        offset: i64,
+    ) -> anyhow::Result<Vec<ScanRecord>> {
+        let rows = sqlx::query("SELECT * FROM scan ORDER BY created DESC, id LIMIT ? OFFSET ?")
+            .bind(limit.max(0))
+            .bind(offset.max(0))
+            .fetch_all(&self.read)
+            .await?;
+        rows.iter().map(Self::row_to_scan).collect()
+    }
+
+    /// How many scans are stored.
+    pub async fn count_scans(&self) -> anyhow::Result<i64> {
+        Ok(sqlx::query_scalar("SELECT COUNT(*) FROM scan")
+            .fetch_one(&self.read)
+            .await?)
     }
 
     pub async fn get_scan(&self, id: Uuid) -> anyhow::Result<Option<ScanRecord>> {
@@ -586,32 +726,148 @@ impl Store {
         limit: i64,
         offset: i64,
     ) -> anyhow::Result<Vec<Event>> {
-        // `event_type` may name several types, comma-separated ("A,B,C").
-        let types: Vec<String> = event_type
+        let filter = EventFilter {
+            types: event_type,
+            contains: None,
+            with_root: true,
+        };
+        self.find_events(scan_id, &filter, limit, offset).await
+    }
+
+    /// The `WHERE` clause (after `scan_id=?`) and its values for a filter.
+    fn event_where(filter: &EventFilter<'_>) -> (String, Vec<String>) {
+        let mut sql = String::new();
+        let mut binds = Vec::new();
+        // `types` may name several types, comma-separated ("A,B,C").
+        let types: Vec<String> = filter
+            .types
             .unwrap_or("")
             .split(',')
             .map(|s| s.trim().to_ascii_uppercase())
             .filter(|s| !s.is_empty())
             .collect();
-        let rows = if types.is_empty() {
-            sqlx::query("SELECT * FROM event WHERE scan_id=? ORDER BY generated LIMIT ? OFFSET ?")
-                .bind(scan_id.to_string())
-                .bind(limit)
-                .bind(offset)
-                .fetch_all(&self.read)
-                .await?
+        if !types.is_empty() {
+            sql.push_str(&format!(
+                " AND type IN ({})",
+                vec!["?"; types.len()].join(",")
+            ));
+            binds.extend(types);
+        }
+        if !filter.with_root {
+            sql.push_str(" AND type != 'ROOT'");
+        }
+        if let Some(text) = filter.contains.filter(|t| !t.is_empty()) {
+            // LIKE with its wildcards escaped: the text is matched as typed.
+            let escaped = text
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            sql.push_str(" AND data LIKE ? ESCAPE '\\'");
+            binds.push(format!("%{escaped}%"));
+        }
+        (sql, binds)
+    }
+
+    /// Events of a scan that pass `filter`, oldest first, one page at a time.
+    pub async fn find_events(
+        &self,
+        scan_id: Uuid,
+        filter: &EventFilter<'_>,
+        limit: i64,
+        offset: i64,
+    ) -> anyhow::Result<Vec<Event>> {
+        let (cond, binds) = Self::event_where(filter);
+        let sql = format!(
+            "SELECT * FROM event WHERE scan_id=?{cond} ORDER BY generated, id LIMIT ? OFFSET ?"
+        );
+        let mut q = sqlx::query(&sql).bind(scan_id.to_string());
+        for b in &binds {
+            q = q.bind(b);
+        }
+        let rows = q
+            .bind(limit.max(0))
+            .bind(offset.max(0))
+            .fetch_all(&self.read)
+            .await?;
+        rows.iter().map(Self::row_to_event).collect()
+    }
+
+    /// How many events of a scan pass `filter`.
+    pub async fn count_events(
+        &self,
+        scan_id: Uuid,
+        filter: &EventFilter<'_>,
+    ) -> anyhow::Result<i64> {
+        let (cond, binds) = Self::event_where(filter);
+        let sql = format!("SELECT COUNT(*) FROM event WHERE scan_id=?{cond}");
+        let mut q = sqlx::query_scalar(&sql).bind(scan_id.to_string());
+        for b in &binds {
+            q = q.bind(b);
+        }
+        Ok(q.fetch_one(&self.read).await?)
+    }
+
+    /// The page of events that follows the event `after` (the first page
+    /// when `None`), oldest first. Unlike an offset, the cost of a page does
+    /// not grow with how far into the scan it is, and events stored while
+    /// paging are not skipped or repeated.
+    pub async fn events_after(
+        &self,
+        scan_id: Uuid,
+        filter: &EventFilter<'_>,
+        after: Option<Uuid>,
+        limit: i64,
+    ) -> anyhow::Result<Vec<Event>> {
+        let (cond, binds) = Self::event_where(filter);
+        let from: Option<(String, String)> = match after {
+            None => None,
+            Some(id) => {
+                let at: Option<String> =
+                    sqlx::query_scalar("SELECT generated FROM event WHERE id=? AND scan_id=?")
+                        .bind(id.to_string())
+                        .bind(scan_id.to_string())
+                        .fetch_optional(&self.read)
+                        .await?;
+                let at = at.ok_or_else(|| anyhow::anyhow!("no event {id} in this scan"))?;
+                Some((at, id.to_string()))
+            }
+        };
+        let cursor = if from.is_some() {
+            " AND (generated > ? OR (generated = ? AND id > ?))"
         } else {
-            let placeholders = vec!["?"; types.len()].join(",");
+            ""
+        };
+        let sql = format!(
+            "SELECT * FROM event WHERE scan_id=?{cond}{cursor} ORDER BY generated, id LIMIT ?"
+        );
+        let mut q = sqlx::query(&sql).bind(scan_id.to_string());
+        for b in &binds {
+            q = q.bind(b);
+        }
+        if let Some((at, id)) = &from {
+            q = q.bind(at).bind(at).bind(id);
+        }
+        let rows = q.bind(limit.max(0)).fetch_all(&self.read).await?;
+        rows.iter().map(Self::row_to_event).collect()
+    }
+
+    /// The named events of a scan (those that exist), in no set order.
+    pub async fn events_by_ids(&self, scan_id: Uuid, ids: &[Uuid]) -> anyhow::Result<Vec<Event>> {
+        let mut out = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(INSERT_CHUNK) {
             let sql = format!(
-                "SELECT * FROM event WHERE scan_id=? AND type IN ({placeholders}) ORDER BY generated LIMIT ? OFFSET ?"
+                "SELECT * FROM event WHERE scan_id=? AND id IN ({})",
+                vec!["?"; chunk.len()].join(",")
             );
             let mut q = sqlx::query(&sql).bind(scan_id.to_string());
-            for ty in &types {
-                q = q.bind(ty);
+            for id in chunk {
+                q = q.bind(id.to_string());
             }
-            q.bind(limit).bind(offset).fetch_all(&self.read).await?
-        };
-        rows.iter().map(Self::row_to_event).collect()
+            for r in q.fetch_all(&self.read).await? {
+                out.push(Self::row_to_event(&r)?);
+            }
+        }
+        Ok(out)
     }
 
     /// Counts per event type for a scan, for the summary view.
@@ -700,6 +956,38 @@ impl Store {
             .collect())
     }
 
+    /// One stored event of a scan.
+    pub async fn get_event(&self, scan_id: Uuid, id: Uuid) -> anyhow::Result<Option<Event>> {
+        // The writer connection: the event may have been stored a moment ago.
+        let row = sqlx::query("SELECT * FROM event WHERE id=? AND scan_id=?")
+            .bind(id.to_string())
+            .bind(scan_id.to_string())
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::row_to_event).transpose()
+    }
+
+    /// What routing an event needs, for every event of a scan, without the
+    /// event data: `(id, type, module, hash)`.
+    pub async fn event_index(
+        &self,
+        scan_id: Uuid,
+    ) -> anyhow::Result<Vec<(Uuid, String, String, String)>> {
+        let mut rows = sqlx::query("SELECT id, type, module, hash FROM event WHERE scan_id=?")
+            .bind(scan_id.to_string())
+            .fetch(&self.read);
+        let mut out = Vec::new();
+        while let Some(r) = rows.try_next().await? {
+            out.push((
+                Uuid::parse_str(&r.get::<String, _>("id"))?,
+                r.get("type"),
+                r.get("module"),
+                r.get("hash"),
+            ));
+        }
+        Ok(out)
+    }
+
     /// Every event of a scan, for the correlation engine.
     pub async fn all_events(&self, scan_id: Uuid) -> anyhow::Result<Vec<Event>> {
         let sid = scan_id.to_string();
@@ -771,20 +1059,101 @@ impl Store {
         scan_id: Uuid,
         fmt: crate::export::Format,
     ) -> anyhow::Result<String> {
-        let rec = self
-            .get_scan(scan_id)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("no such scan"))?;
-        let events = self.all_events(scan_id).await?;
-        let correlations = self.correlations(scan_id).await?;
-        Ok(crate::export::render(fmt, &rec, &events, &correlations))
+        let mut pieces = self.export_stream(scan_id, fmt);
+        let mut out = String::new();
+        while let Some(piece) = pieces.recv().await {
+            out.push_str(&piece?);
+        }
+        Ok(out)
     }
 
+    /// Render a whole scan in one format, a piece at a time: the scan is read
+    /// from the database in pages and never held in memory whole. The pieces,
+    /// joined, are the export. An error ends the stream.
+    pub fn export_stream(
+        &self,
+        scan_id: Uuid,
+        fmt: crate::export::Format,
+    ) -> tokio::sync::mpsc::Receiver<anyhow::Result<String>> {
+        crate::export::stream(self, scan_id, fmt)
+    }
+
+    /// Delete a scan and everything stored for it: its events, findings and
+    /// module timings (by foreign key), and its log and options.
     pub async fn delete_scan(&self, id: Uuid) -> anyhow::Result<()> {
+        let sid = id.to_string();
+        let mut tx = self.pool.begin().await?;
+        for table in ["scan_log", "scan_config"] {
+            sqlx::query(&format!("DELETE FROM {table} WHERE scan_id=?"))
+                .bind(&sid)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query("DELETE FROM scan WHERE id=?")
-            .bind(id.to_string())
-            .execute(&self.pool)
+            .bind(&sid)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The ended scans created before `before` that retention would remove,
+    /// oldest first. The newest `keep_per_target` scans of each target are
+    /// never among them (whatever their age), so a target always keeps a
+    /// scan to compare the next one with; nor is a scan that has not ended.
+    pub async fn prunable(
+        &self,
+        before: DateTime<Utc>,
+        keep_per_target: usize,
+    ) -> anyhow::Result<Vec<ScanRecord>> {
+        let rows = sqlx::query(
+            "SELECT * FROM (\
+                SELECT s.*, ROW_NUMBER() OVER (PARTITION BY target ORDER BY created DESC, id) AS nth \
+                FROM scan s\
+             ) WHERE nth > ? AND created < ? AND status IN ('FINISHED','ABORTED','FAILED') \
+             ORDER BY created, id",
+        )
+        .bind(keep_per_target as i64)
+        .bind(before.to_rfc3339())
+        .fetch_all(&self.read)
+        .await?;
+        rows.iter().map(Self::row_to_scan).collect()
+    }
+
+    /// Delete what [`Store::prunable`] lists. Returns the scans removed.
+    pub async fn prune(
+        &self,
+        before: DateTime<Utc>,
+        keep_per_target: usize,
+    ) -> anyhow::Result<Vec<ScanRecord>> {
+        let gone = self.prunable(before, keep_per_target).await?;
+        for rec in &gone {
+            self.delete_scan(rec.id).await?;
+        }
+        Ok(gone)
+    }
+
+    /// The size of the database, in bytes (its pages; the write-ahead log is
+    /// not counted).
+    pub async fn size_bytes(&self) -> anyhow::Result<u64> {
+        let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+            .fetch_one(&self.pool)
+            .await?;
+        let page: i64 = sqlx::query_scalar("PRAGMA page_size")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok((pages.max(0) as u64) * (page.max(0) as u64))
+    }
+
+    /// Give the space of deleted scans back to the disk. SQLite keeps freed
+    /// pages for reuse otherwise, so the file never shrinks on its own. Needs
+    /// free disk space of about the database's size, and fails while another
+    /// process is writing to the database.
+    pub async fn vacuum(&self) -> anyhow::Result<()> {
+        sqlx::raw_sql("VACUUM").execute(&self.pool).await?;
+        let _ = sqlx::raw_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&self.pool)
+            .await;
         Ok(())
     }
 
@@ -899,6 +1268,181 @@ mod tests {
         // Opening again runs nothing twice.
         let store = Store::open(&path).await.unwrap();
         assert_eq!(store.list_scans().await.unwrap()[0].event_count, 3);
+    }
+
+    #[tokio::test]
+    async fn a_scan_whose_process_died_is_closed_and_a_live_one_is_left_alone() {
+        let (store, dead) = seed().await;
+        let root = Event::root(dead, "example.com");
+        store.insert_events(&[root]).await.unwrap();
+        // Last heard from ten minutes ago.
+        let then = (Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
+        sqlx::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
+            .bind(&then)
+            .bind(dead.to_string())
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        // A second scan that is running now.
+        let live = Uuid::new_v4();
+        store
+            .create_scan(&ScanRecord {
+                id: live,
+                name: "live".into(),
+                target: "example.org".into(),
+                target_kind: "domain".into(),
+                status: ScanStatus::Running,
+                modules: vec![],
+                created: Utc::now() - chrono::Duration::hours(3),
+                started: None,
+                ended: None,
+                event_count: 0,
+            })
+            .await
+            .unwrap();
+        store.heartbeat(live).await.unwrap();
+
+        let closed = store.recover_interrupted().await.unwrap();
+        assert_eq!(closed, vec![dead]);
+        let rec = store.get_scan(dead).await.unwrap().unwrap();
+        assert_eq!(rec.status, ScanStatus::Aborted);
+        // It ended when it was last heard from, not now.
+        assert_eq!(rec.ended.map(|d| d.to_rfc3339()), Some(then));
+        let logs = store.logs(dead, 10).await.unwrap();
+        assert!(logs.iter().any(|l| l.message.contains("resume")));
+        assert_eq!(
+            store.get_scan(live).await.unwrap().unwrap().status,
+            ScanStatus::Running
+        );
+        // Nothing left to close.
+        assert!(store.recover_interrupted().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn events_page_by_cursor_and_filter_by_text() {
+        let (store, scan) = seed().await;
+        let root = Event::root(scan, "example.com");
+        let mut evs = vec![root.clone()];
+        for i in 0..25 {
+            let ip = format!("10.0.0.{i}");
+            evs.push(Event::new(scan, "IP_ADDRESS", ip, "m", Some(&root)));
+        }
+        for h in ["a", "b", "c"] {
+            let name = format!("{h}.example.com");
+            evs.push(Event::new(scan, "INTERNET_NAME", name, "m", Some(&root)));
+        }
+        store.insert_events(&evs).await.unwrap();
+
+        // Paging by cursor visits every event once.
+        let all = EventFilter {
+            with_root: true,
+            ..Default::default()
+        };
+        let (mut after, mut seen) = (None, Vec::new());
+        loop {
+            let page = store.events_after(scan, &all, after, 10).await.unwrap();
+            let Some(last) = page.last() else { break };
+            after = Some(last.id);
+            seen.extend(page.iter().map(|e| e.id));
+        }
+        assert_eq!(seen.len(), 29);
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), 29);
+        // A cursor from another scan is an error, not an empty page.
+        assert!(store
+            .events_after(scan, &all, Some(Uuid::new_v4()), 10)
+            .await
+            .is_err());
+
+        // Text is matched as typed, in either case; ROOT is left out by default.
+        let names = EventFilter {
+            types: Some("internet_name"),
+            contains: Some("EXAMPLE"),
+            with_root: false,
+        };
+        assert_eq!(store.count_events(scan, &names).await.unwrap(), 3);
+        assert_eq!(
+            store.find_events(scan, &names, 2, 2).await.unwrap().len(),
+            1
+        );
+        let wildcard = EventFilter {
+            contains: Some("10.0.0._"),
+            ..Default::default()
+        };
+        assert_eq!(store.count_events(scan, &wildcard).await.unwrap(), 0);
+        assert_eq!(
+            store
+                .count_events(scan, &EventFilter::default())
+                .await
+                .unwrap(),
+            28
+        );
+
+        let picked = [evs[1].id, evs[27].id, Uuid::new_v4()];
+        assert_eq!(store.events_by_ids(scan, &picked).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_scan_removes_its_log_and_options() {
+        let (store, scan) = seed().await;
+        store.log(scan, "m", "INFO", "hello").await.unwrap();
+        let mut opts = crate::config::ModuleOptions::new();
+        opts.insert("k".into(), "v".into());
+        store.save_config(scan, "m", &opts).await.unwrap();
+        store.delete_scan(scan).await.unwrap();
+        for table in ["scan_log", "scan_config", "event", "scan"] {
+            let left: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+            assert_eq!(left, 0, "{table}");
+        }
+    }
+
+    #[tokio::test]
+    async fn prune_keeps_the_newest_scan_of_each_target_and_unfinished_ones() {
+        let store = Store::open_memory().await.unwrap();
+        let mk = |target: &str, days: i64, status: ScanStatus| ScanRecord {
+            id: Uuid::new_v4(),
+            name: "t".into(),
+            target: target.into(),
+            target_kind: "domain".into(),
+            status,
+            modules: vec![],
+            created: Utc::now() - chrono::Duration::days(days),
+            started: None,
+            ended: None,
+            event_count: 0,
+        };
+        let old = mk("example.com", 90, ScanStatus::Finished);
+        let older = mk("example.com", 120, ScanStatus::Aborted);
+        let recent = mk("example.com", 2, ScanStatus::Finished);
+        // The only scan of its target, however old.
+        let only = mk("example.org", 400, ScanStatus::Finished);
+        // Old but not ended (its process may still be writing to it).
+        let unfinished = mk("example.net", 50, ScanStatus::Running);
+        let second = mk("example.net", 60, ScanStatus::Finished);
+        for r in [&old, &older, &recent, &only, &unfinished, &second] {
+            store.create_scan(r).await.unwrap();
+        }
+        let cutoff = Utc::now() - chrono::Duration::days(30);
+        let listed = store.prunable(cutoff, 1).await.unwrap();
+        let ids: Vec<Uuid> = listed.iter().map(|r| r.id).collect();
+        // Oldest first.
+        assert_eq!(ids, vec![older.id, old.id, second.id]);
+        assert_eq!(store.count_scans().await.unwrap(), 6);
+        let gone = store.prune(cutoff, 1).await.unwrap();
+        assert_eq!(gone.len(), 3);
+        assert_eq!(store.count_scans().await.unwrap(), 3);
+        let page = store.list_scans_page(2, 0).await.unwrap();
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].id, recent.id);
+        assert!(store.size_bytes().await.unwrap() > 0);
+        // Keeping nothing per target still spares what has not ended.
+        let gone = store.prune(Utc::now(), 0).await.unwrap();
+        assert_eq!(gone.len(), 2);
+        assert_eq!(store.list_scans().await.unwrap()[0].id, unfinished.id);
     }
 
     #[tokio::test]

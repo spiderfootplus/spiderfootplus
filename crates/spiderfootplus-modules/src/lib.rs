@@ -5,7 +5,9 @@
 use spiderfootplus_core::ModuleRegistry;
 use std::sync::Arc;
 
+pub mod abuseipdb;
 pub mod account_hunt;
+pub mod alienvault;
 pub mod archive_urls;
 pub mod asn_map;
 pub mod breach;
@@ -20,6 +22,7 @@ pub mod cookie_security;
 pub mod cors_check;
 pub mod crtsh;
 pub mod cve_lookup;
+pub mod dns;
 pub mod dns_brute;
 pub mod dns_posture;
 pub mod dns_records;
@@ -28,26 +31,34 @@ pub mod email_harvest;
 pub mod email_security;
 pub mod exposed_files;
 pub mod favicon_hash;
+pub mod fullhunt;
 pub mod geoip;
 pub mod graphql_fingerprint;
 pub mod gravatar;
 pub mod http_probe;
+pub mod hunter;
 pub mod infostealer;
 pub mod internetdb;
 pub mod ip_noise;
 pub mod ip_owner;
 pub mod js_endpoints;
+mod keyed;
+pub mod leakix;
 pub mod mail_security;
+mod net;
 pub mod origin_discovery;
 pub mod passive_dns;
 pub mod port_scan;
+pub mod projectdiscovery;
 pub mod ptr_sweep;
 pub mod related_domains;
 pub mod reputation;
 pub mod scandb_pivot;
 pub mod secret_scan;
 pub mod security_headers;
+pub mod securitytrails;
 pub mod service_fingerprint;
+pub mod shodan;
 pub mod site_map;
 pub mod sourcemap_scan;
 pub mod takeover_check;
@@ -57,6 +68,8 @@ pub mod tls_cert;
 pub mod tls_health;
 pub mod tls_posture;
 pub mod typosquat;
+pub mod urlscan;
+pub mod virustotal;
 pub mod waf_detect;
 pub mod web_analytics;
 pub mod well_known;
@@ -119,6 +132,18 @@ pub fn register_all(reg: &mut ModuleRegistry) {
     reg.register(Arc::new(service_fingerprint::ServiceFingerprint));
     reg.register(Arc::new(account_hunt::AccountHunt::default()));
     reg.register(Arc::new(cert_intel::CertIntel));
+    // Keyed third-party sources; each opts out of a scan without the operator's key
+    // (urlscan works without one).
+    reg.register(Arc::new(shodan::Shodan));
+    reg.register(Arc::new(virustotal::VirusTotal));
+    reg.register(Arc::new(securitytrails::SecurityTrails));
+    reg.register(Arc::new(urlscan::UrlScan));
+    reg.register(Arc::new(alienvault::AlienVault));
+    reg.register(Arc::new(abuseipdb::AbuseIpDb));
+    reg.register(Arc::new(hunter::Hunter));
+    reg.register(Arc::new(projectdiscovery::ProjectDiscovery));
+    reg.register(Arc::new(leakix::LeakIx));
+    reg.register(Arc::new(fullhunt::FullHunt));
 }
 
 pub fn registry() -> ModuleRegistry {

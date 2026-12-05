@@ -185,7 +185,7 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         use_cases: [UseCase::Footprint, UseCase::Investigate],
         flags: ["apikey", "slow"],
         watched: ["FAVICON_HASH"],
-        produced: ["AFFILIATE_INTERNET_NAME", "IP_ADDRESS"],
+        produced: ["AFFILIATE_INTERNET_NAME", "IP_ADDRESS", "IPV6_ADDRESS"],
         options: [
             ("shodan_key", "", "Shodan API key (enables favicon pivot via Shodan)"),
             ("shodan_base", "https://api.shodan.io", "Shodan API base URL"),
@@ -251,8 +251,11 @@ impl Module for ScandbPivot {
                 break;
             }
             for hit in provider.pivot_favicon(ctx, hash, max).await {
-                if let Some(ip) = hit.ip.as_deref() {
-                    self.emit_unique("IP_ADDRESS", ip, ctx, event).await;
+                // What a provider calls an address is checked before it
+                // becomes one, and typed by its family.
+                if let Some(ip) = hit.ip.as_deref().and_then(crate::net::public_ip) {
+                    let ty = crate::net::address_event(&ip);
+                    self.emit_unique(ty, &ip.to_string(), ctx, event).await;
                 }
                 if let Some(host) = hit.host.as_deref() {
                     self.emit_unique("AFFILIATE_INTERNET_NAME", host, ctx, event)

@@ -6,6 +6,7 @@ info:
   tags: [exposure, ci]
 http:
   - method: GET
+    redirects: true
     path: ["/.gitlab-ci.yml"]
     matchers-condition: and
     matchers:

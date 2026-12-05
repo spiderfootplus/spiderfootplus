@@ -9,6 +9,7 @@ info:
   tags: [exposure, consul, misconfig, unauth]
 http:
   - method: GET
+    redirects: true
     path: ["/v1/agent/self"]
     matchers-condition: and
     matchers:
