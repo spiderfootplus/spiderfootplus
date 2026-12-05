@@ -29,7 +29,7 @@ inputs:
     required: false
     default: ""
   version:
-    description: Release tag to install, e.g. v0.9.0 (default latest).
+    description: Release tag to install, e.g. v0.10.0 (default latest).
     required: false
     default: latest
 
