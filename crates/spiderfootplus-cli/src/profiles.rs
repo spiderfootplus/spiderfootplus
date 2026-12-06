@@ -121,6 +121,10 @@ pub fn builtins() -> Vec<Profile> {
                 "ip_anonymity",
                 "ip_blocklists",
                 "email_check",
+                "cohost",
+                "stopforumspam",
+                "app_store",
+                "wikipedia_edits",
                 // What a target that is not a host name starts from.
                 "netblock_hosts",
                 "phone_info",

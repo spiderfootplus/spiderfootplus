@@ -20,7 +20,7 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         use_cases: [UseCase::Footprint, UseCase::Investigate, UseCase::Passive],
         flags: ["slow"],
         watched: ["DOMAIN_NAME"],
-        produced: ["LINKED_URL_INTERNAL", "URL_PARAMETER", "INTERNET_NAME", "URL_STATIC_HISTORIC", "URL_JAVASCRIPT_HISTORIC"],
+        produced: ["LINKED_URL_INTERNAL", "URL_PARAMETER", "INTERNET_NAME", "URL_STATIC_HISTORIC", "URL_JAVASCRIPT_HISTORIC", "INTERESTING_FILE_HISTORIC"],
         options: [
             ("maxurls", "20000", "Stop after this many archived URLs"),
             ("subdomains", "true", "Include subdomains (*.domain)"),
@@ -257,6 +257,9 @@ impl Module for ArchiveUrls {
         let mut plain_urls = BTreeSet::new();
         let mut param_urls = BTreeSet::new();
         let mut js = BTreeSet::new();
+        // Documents the site once served; they may be gone from it and
+        // still be in the archive.
+        let mut documents = BTreeSet::new();
         for line in lines.iter().take(max) {
             let Some((host, fuzzed, _params)) = normalise(line, &placeholder) else {
                 continue;
@@ -267,6 +270,10 @@ impl Module for ArchiveUrls {
             hosts.insert(host);
             let lower = line.to_lowercase();
             let path_only = lower.split('?').next().unwrap_or("");
+            if crate::file_meta::is_document(path_only) {
+                documents.insert(line.trim().to_string());
+                continue;
+            }
             if skip.iter().any(|ext| path_only.ends_with(ext.as_str())) {
                 continue;
             }
@@ -290,6 +297,9 @@ impl Module for ArchiveUrls {
         }
         for u in plain_urls.into_iter().take(5000) {
             ctx.emit("URL_STATIC_HISTORIC", u, event).await;
+        }
+        for u in documents.into_iter().take(500) {
+            ctx.emit("INTERESTING_FILE_HISTORIC", u, event).await;
         }
         for u in js {
             ctx.emit("URL_JAVASCRIPT_HISTORIC", u, event).await;

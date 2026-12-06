@@ -8,6 +8,7 @@ use std::sync::Arc;
 pub mod abuseipdb;
 pub mod account_hunt;
 pub mod alienvault;
+pub mod app_store;
 pub mod archive_urls;
 pub mod asn_map;
 pub mod breach;
@@ -18,6 +19,7 @@ pub mod cloud_buckets;
 pub mod cloud_ranges;
 pub mod cms_detect;
 pub mod code_host_recon;
+pub mod cohost;
 pub mod content_extract;
 pub mod cookie_security;
 pub mod cors_check;
@@ -37,6 +39,7 @@ pub mod email_harvest;
 pub mod email_security;
 pub mod exposed_files;
 pub mod favicon_hash;
+pub mod file_meta;
 pub mod fullhunt;
 pub mod geoip;
 pub mod gleif;
@@ -51,6 +54,7 @@ pub mod ip_blocklists;
 pub mod ip_noise;
 pub mod ip_owner;
 pub mod js_endpoints;
+pub mod junk_files;
 mod keyed;
 pub mod leakix;
 pub mod mail_security;
@@ -74,6 +78,7 @@ pub mod shodan;
 pub mod similar_crossref;
 pub mod site_map;
 pub mod sourcemap_scan;
+pub mod stopforumspam;
 mod syn;
 pub mod takeover_check;
 pub mod tech_detect;
@@ -88,6 +93,7 @@ pub mod waf_detect;
 pub mod web_analytics;
 pub mod well_known;
 pub mod whois;
+pub mod wikipedia_edits;
 
 /// Register every built-in module.
 pub fn register_all(reg: &mut ModuleRegistry) {
@@ -160,6 +166,12 @@ pub fn register_all(reg: &mut ModuleRegistry) {
     reg.register(Arc::new(duckduckgo::DuckDuckGo));
     reg.register(Arc::new(darkweb_search::DarkwebSearch));
     reg.register(Arc::new(gleif::Gleif));
+    reg.register(Arc::new(file_meta::FileMeta));
+    reg.register(Arc::new(junk_files::JunkFiles));
+    reg.register(Arc::new(cohost::Cohost));
+    reg.register(Arc::new(stopforumspam::StopForumSpam));
+    reg.register(Arc::new(app_store::AppStore));
+    reg.register(Arc::new(wikipedia_edits::WikipediaEdits));
     reg.register(Arc::new(similar_crossref::SimilarCrossref));
     // Keyed third-party sources; each opts out of a scan without the operator's key
     // (urlscan works without one).

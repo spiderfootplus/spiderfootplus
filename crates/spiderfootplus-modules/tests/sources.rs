@@ -1320,3 +1320,142 @@ async fn ip_anonymity_flags_tor_exits_and_vpn_ranges() {
     res.unwrap();
     assert!(ev.is_empty());
 }
+
+#[tokio::test]
+async fn cohost_lists_neighbours_and_says_when_it_is_refused() {
+    let (base, _) = serve(vec![inline(
+        "q=9.9.9.9",
+        "www.example.com\nshop.neighbour.org\nneighbour.org\n",
+    )])
+    .await;
+    let o = [("api_base", base.as_str())];
+    let (res, ev) = run("cohost", "example.com", "IP_ADDRESS", "9.9.9.9", &o).await;
+    res.unwrap();
+    let t = by_type(&ev);
+    // The target's own name is not its neighbour.
+    assert_eq!(
+        t["CO_HOSTED_SITE"],
+        vec!["neighbour.org", "shop.neighbour.org"]
+    );
+    assert_eq!(t["CO_HOSTED_SITE_DOMAIN"], vec!["neighbour.org"]);
+
+    let (base, _) = serve(vec![inline(
+        "reverseiplookup",
+        "API count exceeded - Increase Quota with Membership",
+    )])
+    .await;
+    let o = [("api_base", base.as_str())];
+    let (res, ev) = run("cohost", "example.com", "IP_ADDRESS", "9.9.9.9", &o).await;
+    assert!(res.unwrap_err().to_string().contains("API count exceeded"));
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn stopforumspam_reports_only_a_confident_listing() {
+    let listed = r#"{"success":1,"email":{"value":"x","appears":1,"frequency":41,"lastseen":"2026-11-30 10:00:00","confidence":97.3}}"#;
+    let weak = r#"{"success":1,"ip":{"value":"x","appears":1,"frequency":1,"confidence":0.8}}"#;
+    let (base, _) = serve(vec![inline("email=", listed), inline("ip=", weak)]).await;
+    let o = [("api_base", base.as_str())];
+    let (res, ev) = run(
+        "stopforumspam",
+        "example.com",
+        "EMAILADDR",
+        "spam@example.com",
+        &o,
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(types(&ev), vec!["MALICIOUS_EMAILADDR"]);
+    assert!(ev[0].data.contains("reported 41 times"));
+    assert!(ev[0].data.contains("97%"));
+    let (res, ev) = run("stopforumspam", "example.com", "IP_ADDRESS", "9.9.9.9", &o).await;
+    res.unwrap();
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn app_store_keeps_the_targets_apps_and_drops_strangers() {
+    let body = r#"{"results":[
+      {"trackName":"Example","bundleId":"com.example.app","sellerName":"Example Inc.","trackViewUrl":"https://apps.apple.com/app/id1?uo=4"},
+      {"trackName":"Partner build","bundleId":"io.agency.example","sellerName":"Agency","trackViewUrl":"https://apps.apple.com/app/id2","sellerUrl":"https://example.com/apps"},
+      {"trackName":"Example Store","bundleId":"com.examplestore.shop","sellerName":"Someone","trackViewUrl":"https://apps.apple.com/app/id3","sellerUrl":"https://examplestore.com"}]}"#;
+    let (base, seen) = serve(vec![inline("/search", body)]).await;
+    let o = [("api_base", base.as_str())];
+    let (res, ev) = run("app_store", "example.com", "DOMAIN_NAME", "example.com", &o).await;
+    res.unwrap();
+    assert!(seen.lock().unwrap()[0].contains("term=com.example"));
+    let t = by_type(&ev);
+    assert_eq!(t["APPSTORE_ENTRY"].len(), 2);
+    assert!(t["APPSTORE_ENTRY"][0].contains("com.example.app"));
+    assert!(t["APPSTORE_ENTRY"][1].contains("io.agency.example"));
+    // A domain met along the way is not searched for.
+    let (res, ev) = run("app_store", "example.com", "DOMAIN_NAME", "other.org", &o).await;
+    res.unwrap();
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn wikipedia_edits_are_grouped_by_article() {
+    let body = r#"{"query":{"usercontribs":[
+      {"title":"Example Corp","timestamp":"2019-03-02T10:00:00Z"},
+      {"title":"Example Corp","timestamp":"2018-01-01T00:00:00Z"},
+      {"title":"Rival Inc","timestamp":"2017-01-01T00:00:00Z"}]}}"#;
+    let (base, _) = serve(vec![inline("/w/api.php", body)]).await;
+    let o = [("api_base", base.as_str())];
+    let (res, ev) = run("wikipedia_edits", "9.9.9.9", "IP_ADDRESS", "9.9.9.9", &o).await;
+    res.unwrap();
+    assert_eq!(types(&ev), vec!["WIKIPEDIA_PAGE_EDIT"]);
+    assert_eq!(ev.len(), 2);
+    assert!(ev[0].data.starts_with("Example Corp: 2 edits by 9.9.9.9"));
+    assert!(ev[0].data.ends_with("/wiki/Example_Corp"));
+    // A username that is not the scan's target is not looked up.
+    let (res, ev) = run("wikipedia_edits", "example.com", "USERNAME", "jsmith", &o).await;
+    res.unwrap();
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn file_meta_reads_a_document_on_the_target() {
+    let pdf = "%PDF-1.4\n1 0 obj\n<< /Author (Maria Lopez) /Producer (Acme PDF 9.1) /Title (Plan) >>\nendobj\n";
+    let (base, _) = serve(vec![Route {
+        needle: "/files/plan.pdf",
+        status: 200,
+        body: pdf.to_string(),
+        content_type: "application/pdf",
+    }])
+    .await;
+    let url = format!("{base}/files/plan.pdf");
+    let (res, ev) = run("file_meta", "127.0.0.1", "INTERESTING_FILE", &url, &[]).await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(
+        t["RAW_FILE_META_DATA"],
+        vec!["Author: Maria Lopez\nProducer: Acme PDF 9.1\nTitle: Plan"]
+    );
+    assert_eq!(t["SOFTWARE_USED"], vec!["Acme PDF 9.1"]);
+    assert_eq!(t["HUMAN_NAME"], vec!["Maria Lopez"]);
+    // Someone else's document is not fetched.
+    let (res, ev) = run("file_meta", "example.com", "INTERESTING_FILE", &url, &[]).await;
+    res.unwrap();
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn junk_files_finds_a_backup_copy_and_skips_a_site_that_answers_anything() {
+    let (base, seen) = serve(vec![inline("/admin/login.php.bak", "<?php $secret = 1;")]).await;
+    let url = format!("{base}/admin/login.php");
+    let (res, ev) = run("junk_files", "127.0.0.1", "LINKED_URL_INTERNAL", &url, &[]).await;
+    res.unwrap();
+    assert_eq!(types(&ev), vec!["JUNK_FILE"]);
+    assert_eq!(ev[0].data, format!("{url}.bak"));
+    // The first request is for a name that cannot exist.
+    assert!(seen.lock().unwrap()[0].contains("sfp-no-such-copy"));
+
+    // Every address answers 200 with the same text: nothing is a finding.
+    let (base, seen) = serve(vec![inline("/", "<?php echo 'catch-all';")]).await;
+    let url = format!("{base}/admin/login.php");
+    let (res, ev) = run("junk_files", "127.0.0.1", "LINKED_URL_INTERNAL", &url, &[]).await;
+    res.unwrap();
+    assert!(ev.is_empty());
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}

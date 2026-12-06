@@ -24,7 +24,7 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
   data.
 
 **Collection**
-- 78 native modules: DNS (records, brute force, posture, passive DNS, PTR),
+- 84 native modules: DNS (records, brute force, posture, passive DNS, PTR),
   certificate transparency, HTTP probing and crawling, technology and WAF
   detection with versions and end-of-life checks, CVE lookup with KEV and
   EPSS, TLS, mail security, cloud buckets and ranges, takeover checks,
@@ -76,10 +76,11 @@ In this order:
    still reports one target.
 3. **More of the public template format.** Other protocols (DNS, TLS, TCP),
    `json` extractors and templates that report on extraction alone.
-4. **The event types no native module produces yet.** 116 of the 187 are
-   produced natively. The rest need the Python bridge today: document
-   metadata, junk and historic files, defacement checks, UDP services,
-   co-hosted sites, proxy flags, job titles and paste sites.
+4. **The event types no native module produces yet.** 132 of the 187 are
+   produced natively. Of the rest, some can be built (UDP service probes,
+   reputation of co-hosted and affiliated hosts, what archived pages
+   contained) and some have no source that still works without payment
+   (defacement archives, paste sites, job titles, leaked password hashes).
 
 ## Later
 

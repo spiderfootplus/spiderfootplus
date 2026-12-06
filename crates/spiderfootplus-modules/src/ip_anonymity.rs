@@ -1,9 +1,9 @@
-//! Is an address an anonymising service? A Tor exit or a commercial VPN range
-//! among a target's addresses means traffic "from" that address is not from
+//! Is an address an anonymising service? A Tor exit, a commercial VPN range
+//! or a listed open proxy among a target's addresses means traffic "from" that address is not from
 //! one identifiable party, which changes how every other result about it
 //! should be read.
 //!
-//! Both lists are public and fetched once per process; nothing is sent to
+//! The lists are public and fetched once per process; nothing is sent to
 //! the target.
 
 use crate::module_meta;
@@ -20,6 +20,8 @@ use tokio::sync::OnceCell;
 struct Lists {
     tor: HashSet<IpAddr>,
     vpn: Vec<IpNet>,
+    /// Address to the port it is listed with.
+    proxy: std::collections::HashMap<IpAddr, u16>,
     /// Lists that could not be fetched, so a miss is not read as "clean".
     failed: Vec<&'static str>,
 }
@@ -39,17 +41,18 @@ impl Default for IpAnonymity {
 static META: Lazy<ModuleMeta> = Lazy::new(|| {
     module_meta! {
         name: "ip_anonymity",
-        summary: "Flags addresses that are Tor exit nodes or belong to known commercial VPN ranges",
+        summary: "Flags addresses that are Tor exit nodes, belong to known commercial VPN ranges or are on a public list of open proxies",
         categories: ["Reputation Systems"],
         use_cases: [UseCase::Passive, UseCase::Footprint, UseCase::Investigate],
         flags: [],
         watched: ["IP_ADDRESS", "IPV6_ADDRESS", "AFFILIATE_IPADDR"],
-        produced: ["TOR_EXIT_NODE", "VPN_HOST"],
+        produced: ["TOR_EXIT_NODE", "VPN_HOST", "PROXY_HOST"],
         options: [
             ("tor_list", "https://check.torproject.org/torbulkexitlist", "List of Tor exit addresses, one per line (empty to skip)"),
-            ("vpn_list", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt", "List of VPN provider ranges in CIDR form, one per line (empty to skip)")
+            ("vpn_list", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt", "List of VPN provider ranges in CIDR form, one per line (empty to skip)"),
+            ("proxy_list", "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt", "List of open proxies as address:port, one per line (empty to skip)")
         ],
-        source: "Tor Project, X4BNet VPN list"
+        source: "Tor Project, X4BNet VPN list, TheSpeedX proxy list"
     }
 });
 
@@ -64,6 +67,14 @@ pub fn parse_addresses(body: &str) -> HashSet<IpAddr> {
 pub fn parse_ranges(body: &str) -> Vec<IpNet> {
     body.lines()
         .filter_map(|l| l.trim().parse::<IpNet>().ok())
+        .collect()
+}
+
+/// `address:port` lines of an open-proxy list.
+pub fn parse_proxies(body: &str) -> std::collections::HashMap<IpAddr, u16> {
+    body.lines()
+        .filter_map(|l| l.trim().parse::<std::net::SocketAddr>().ok())
+        .map(|a| (a.ip(), a.port()))
         .collect()
 }
 
@@ -101,6 +112,11 @@ impl Module for IpAnonymity {
                     Ok(None) => {}
                     Err(()) => l.failed.push("the VPN range list"),
                 }
+                match fetch(ctx, "proxy_list").await {
+                    Ok(Some(b)) => l.proxy = parse_proxies(&b),
+                    Ok(None) => {}
+                    Err(()) => l.failed.push("the open-proxy list"),
+                }
                 l
             })
             .await;
@@ -111,6 +127,15 @@ impl Module for IpAnonymity {
             ctx.emit(
                 "VPN_HOST",
                 format!("{ip} (in the VPN provider range {net})"),
+                event,
+            )
+            .await;
+        }
+        if let Some(port) = lists.proxy.get(&ip) {
+            // The list is collected by scanning and is not re-checked here.
+            ctx.emit(
+                "PROXY_HOST",
+                format!("{ip} (listed as an open proxy on port {port})"),
                 event,
             )
             .await;
@@ -133,5 +158,8 @@ mod tests {
         let vpn = parse_ranges("2.26.8.0/22\n# c\n2.56.16.0/22\nx\n");
         assert_eq!(vpn.len(), 2);
         assert!(vpn[0].contains(&"2.26.9.1".parse::<IpAddr>().unwrap()));
+        let proxies = parse_proxies("192.0.2.7:8080\nnot-a-proxy\n192.0.2.8\n");
+        assert_eq!(proxies.len(), 1);
+        assert_eq!(proxies[&"192.0.2.7".parse::<IpAddr>().unwrap()], 8080);
     }
 }

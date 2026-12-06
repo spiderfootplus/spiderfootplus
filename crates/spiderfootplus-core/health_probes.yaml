@@ -46,6 +46,10 @@
 - { module: gleif,         event_type: COMPANY_NAME, data: "Cloudflare, Inc.", target: cloudflare.com }
 - { module: ip_anonymity,  event_type: IP_ADDRESS,  data: 1.1.1.1, expect: false }
 - { module: ip_blocklists, event_type: IP_ADDRESS,  data: 9.9.9.9, expect: false }
+- { module: app_store,     event_type: DOMAIN_NAME, data: spotify.com }
+- { module: cohost,        event_type: IP_ADDRESS,  data: 9.9.9.9, expect: false }
+- { module: stopforumspam, event_type: IP_ADDRESS,  data: 9.9.9.9, expect: false }
+- { module: wikipedia_edits, event_type: IP_ADDRESS, data: 143.231.249.141 }
 - { module: email_check,   event_type: EMAILADDR,   data: test@mailinator.com, target: mailinator.com }
 - { module: dns_srv,       event_type: DOMAIN_NAME, data: spiderfootplus.com, expect: false }
 

@@ -43,7 +43,7 @@ and the same contract.
 | **OPSEC** | `--proxy` / `--tor` to route traffic, `--strict` to drop modules that would leak your IP past a proxy, and a per-scan exposure summary |
 | **Legacy runtime** | an optional, feature-gated Python bridge runs community modules unchanged while they are ported to Rust |
 
-78 native Rust modules today. The default build needs nothing but the binary —
+84 native Rust modules today. The default build needs nothing but the binary —
 no API key is required to get a first useful result, whatever the target is:
 a domain, an address, a netblock, an ASN, an email, a phone number, a
 person's name, a username or a bitcoin address.
