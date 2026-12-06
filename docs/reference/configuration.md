@@ -35,10 +35,31 @@ Scans go to one database, so every folder sees the same scan list:
 
 `spiderfootplus config` prints the path in use.
 
+### PostgreSQL
+
+The database can be a PostgreSQL server instead of a file. Give its URL
+where a path would go:
+
+```sh
+export SPIDERFOOTPLUS_DATABASE='postgres://user:password@host:5432/name'
+```
+
+The tables are made on first use. Every command works the same on both;
+scans made in a SQLite file are not copied over. Use it when several
+machines must see the same scans, or when the scans must outlive the machine
+that ran them. A scan is slower than on a local file, because every batch of
+events crosses the network.
+
+The URL holds the password, so prefer the environment variable to the config
+file, and keep a config file that has it out of version control.
+`spiderfootplus config`, the `serve` banner and error messages show the URL
+with the password replaced by `***`. A connection is encrypted when the
+server offers TLS; add `?sslmode=require` to refuse a server that does not.
+
 ## Settings
 
 ```yaml
-database: /path/to/spiderfootplus.db   # optional; :memory: for throwaway runs
+database: /path/to/spiderfootplus.db   # optional; :memory: for throwaway runs; or a postgres:// URL
 max_concurrency: 64             # module handlers running at once, across all modules
 module_concurrency: 8           # handlers one module may run at once (1 = one at a time)
 handler_timeout_secs: 1800      # longest one module may work on one event; 0 = no limit
@@ -79,7 +100,7 @@ Every value can come from the environment — useful for CI and containers:
 
 | Variable | Sets |
 | --- | --- |
-| `SPIDERFOOTPLUS_DATABASE` | database path |
+| `SPIDERFOOTPLUS_DATABASE` | database path, or a `postgres://` URL |
 | `SPIDERFOOTPLUS_PROXY` | proxy URL |
 | `SPIDERFOOTPLUS_MAX_CONCURRENCY` | concurrency |
 | `SPIDERFOOTPLUS_MODULE_CONCURRENCY` | handlers per module |

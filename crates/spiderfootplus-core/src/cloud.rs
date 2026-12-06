@@ -371,7 +371,7 @@ mod tests {
 
     #[tokio::test]
     async fn bundle_round_trips() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let rec = crate::store::ScanRecord {
             id: Uuid::new_v4(),
             name: "t".into(),

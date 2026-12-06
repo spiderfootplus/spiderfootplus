@@ -166,7 +166,11 @@ class sfp_keyed(SpiderFootPlugin):
     ) -> (Arc<Scanner>, uuid::Uuid, ScanStatus) {
         let mut reg = ModuleRegistry::new();
         register_legacy(&mut reg, &fx.legacy(), None).unwrap();
-        let scanner = Arc::new(Scanner::new(cfg, Store::open_memory().await.unwrap(), reg));
+        let scanner = Arc::new(Scanner::new(
+            cfg,
+            Store::open_for_tests().await.unwrap(),
+            reg,
+        ));
         let handle = scanner
             .start(ScanRequest {
                 name: None,

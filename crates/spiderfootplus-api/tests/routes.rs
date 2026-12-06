@@ -96,7 +96,7 @@ impl App {
     }
 
     async fn with_token(token: Option<&str>) -> Self {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Quick(meta("quick", &[], &[]))));
         reg.register(Arc::new(Stuck(meta("stuck", &[], &[]))));
@@ -628,6 +628,15 @@ async fn a_running_scan_pauses_resumes_stops_and_is_then_deleted() {
     let app = App::new().await;
     let id = app.start("stuck").await;
     app.until(&id, &["RUNNING"]).await;
+    // Wait until the module's one event is stored: how soon that is depends
+    // on the database (a file, or a server some distance away).
+    let stored = format!("/api/scans/{id}/events?type=IP_ADDRESS");
+    for _ in 0..400 {
+        if app.get(&stored).await.json()[0]["data"] == "192.0.2.9" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 
     // Running: it cannot be deleted, and its stream opens.
     let r = app.delete(&format!("/api/scans/{id}")).await;
@@ -656,7 +665,7 @@ async fn a_running_scan_pauses_resumes_stops_and_is_then_deleted() {
         .get(&format!("/api/scans/{id}/events?type=IP_ADDRESS"))
         .await
         .json();
-    assert_eq!(events[0]["data"], "192.0.2.9");
+    assert_eq!(events[0]["data"], "192.0.2.9", "{events}");
 
     // The engine lets go of the scan a moment after it stores the status.
     let mut deleted = StatusCode::CONFLICT;

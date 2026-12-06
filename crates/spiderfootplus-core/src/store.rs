@@ -1,23 +1,27 @@
-//! SQLite storage. Schema mirrors the legacy tables closely enough that
-//! exports and correlation rules translate. The database runs in WAL mode
-//! with one writer connection (writes queue in order instead of retrying
-//! against SQLite's lock) and a pool of read-only connections that never
-//! wait on it. Events are inserted in multi-row batches, and each scan keeps
-//! its event count so listing scans does not count rows.
+//! Storage: a SQLite file by default, or a PostgreSQL server when the
+//! database setting is a `postgres://` URL. Schema mirrors the legacy tables
+//! closely enough that exports and correlation rules translate.
+//!
+//! SQLite runs in WAL mode with one writer connection (writes queue in
+//! order instead of retrying against SQLite's lock) and a pool of read-only
+//! connections that never wait on it. PostgreSQL uses one pool for both.
+//! Events are inserted in multi-row batches, and each scan keeps its event
+//! count so listing scans does not count rows.
 
 use crate::event::Event;
 use crate::scan::ScanStatus;
 use chrono::{DateTime, Utc};
-use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
+use sqlx::{PgPool, SqlitePool};
 use std::borrow::Borrow;
 use std::path::Path;
 use std::str::FromStr;
 use uuid::Uuid;
 
 mod admin;
+pub(crate) mod db;
 pub use admin::{ApiToken, MonitorRun};
 
 /// The time type the store's records and queries use.
@@ -35,11 +39,37 @@ pub fn rfc3339(t: std::time::SystemTime) -> String {
 
 #[derive(Clone)]
 pub struct Store {
-    /// The single writer connection (also used for reads that must see the
-    /// latest write, and for every query on an in-memory database).
-    pub(crate) pool: SqlitePool,
-    /// Read-only connections.
-    pub(crate) read: SqlitePool,
+    /// SQLite: the single writer connection (also used for reads that must
+    /// see the latest write, and for every query on an in-memory database).
+    /// PostgreSQL: the pool.
+    pub(crate) pool: db::Pool,
+    /// SQLite: read-only connections. PostgreSQL: the same pool.
+    pub(crate) read: db::Pool,
+}
+
+/// Whether the database setting names a PostgreSQL server, not a file.
+pub fn is_postgres_url(database: &str) -> bool {
+    database.starts_with("postgres://") || database.starts_with("postgresql://")
+}
+
+/// The database setting as it may be shown: a PostgreSQL URL without its
+/// password.
+pub fn database_label(database: &Path) -> String {
+    let text = database.to_string_lossy();
+    if !is_postgres_url(&text) {
+        return database.display().to_string();
+    }
+    let (scheme, rest) = text.split_once("://").unwrap_or(("postgres", ""));
+    // user:password@host:port/name?options
+    let (auth, host) = match rest.rsplit_once('@') {
+        Some((auth, host)) => (Some(auth), host),
+        None => (None, rest),
+    };
+    let host = host.split('?').next().unwrap_or(host);
+    match auth.map(|a| a.split(':').next().unwrap_or(a)) {
+        Some(user) if !user.is_empty() => format!("{scheme}://{user}:***@{host}"),
+        _ => format!("{scheme}://{host}"),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -251,6 +281,55 @@ pub const HEARTBEAT_STALE: std::time::Duration = std::time::Duration::from_secs(
 /// Rows per multi-row INSERT (12 values each, well under SQLite's limit).
 const INSERT_CHUNK: usize = 400;
 
+/// The schema as PostgreSQL takes it. Integers are 64-bit, as SQLite's are.
+/// Text is compared byte by byte (`COLLATE "C"`), as SQLite compares it:
+/// times are stored as RFC 3339 text and ordered as text, and a database's
+/// own language rules would order them differently.
+fn for_postgres(sql: &str) -> String {
+    sql.replace("TEXT", "TEXT COLLATE \"C\"")
+        .replace("INTEGER", "BIGINT")
+}
+
+/// Create the base schema, then run the migrations this database lacks.
+/// PostgreSQL has no `user_version`; a one-row table holds the number. One
+/// transaction with a lock, so two processes that start together do not
+/// both run a step.
+async fn migrate_postgres(pool: &PgPool) -> anyhow::Result<()> {
+    // The usual case, in one round trip to a server that may be far away:
+    // the schema is there and current.
+    let current: Result<i64, _> = sqlx::query_scalar("SELECT version FROM schema_version")
+        .fetch_one(pool)
+        .await;
+    if matches!(current, Ok(v) if v == MIGRATIONS.len() as i64) {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(7318245011)")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(&for_postgres(SCHEMA))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(
+        "CREATE TABLE IF NOT EXISTS schema_version (version BIGINT NOT NULL); \
+         INSERT INTO schema_version (version) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM schema_version);",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let version: i64 = sqlx::query_scalar("SELECT version FROM schema_version")
+        .fetch_one(&mut *tx)
+        .await?;
+    for (i, step) in MIGRATIONS.iter().enumerate().skip(version.max(0) as usize) {
+        sqlx::raw_sql(&for_postgres(step)).execute(&mut *tx).await?;
+        sqlx::query("UPDATE schema_version SET version = $1")
+            .bind(i as i64 + 1)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Create the base schema, then run the migrations this database lacks.
 async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
     sqlx::raw_sql(SCHEMA).execute(pool).await?;
@@ -269,7 +348,12 @@ async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
 }
 
 impl Store {
+    /// Open the database the setting names: a file, `:memory:`, or a
+    /// `postgres://user:password@host:port/name` URL.
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
+        if is_postgres_url(&path.to_string_lossy()) {
+            return Self::open_postgres(&path.to_string_lossy()).await;
+        }
         let url = if path.to_string_lossy() == ":memory:" {
             "sqlite::memory:".to_string()
         } else {
@@ -304,7 +388,10 @@ impl Store {
             .max_connections(8)
             .connect_with(opts.create_if_missing(false).read_only(true))
             .await?;
-        let store = Self { pool, read };
+        let store = Self {
+            pool: db::Pool::Sqlite(pool),
+            read: db::Pool::Sqlite(read),
+        };
         // A scan left unfinished by a process that has gone is closed here,
         // so every command sees it as stopped and `resume` can continue it.
         if let Err(e) = store.recover_interrupted().await {
@@ -322,14 +409,88 @@ impl Store {
             .connect_with(opts)
             .await?;
         migrate(&pool).await?;
+        let pool = db::Pool::Sqlite(pool);
         Ok(Self {
             read: pool.clone(),
             pool,
         })
     }
 
+    /// For tests: a new, empty database. In memory; or, when
+    /// `SPIDERFOOTPLUS_TEST_POSTGRES` holds a PostgreSQL URL, a new schema
+    /// on that server, so the same tests run on both databases.
+    #[doc(hidden)]
+    pub async fn open_for_tests() -> anyhow::Result<Self> {
+        match std::env::var("SPIDERFOOTPLUS_TEST_POSTGRES") {
+            Ok(url) if is_postgres_url(&url) => {
+                let label = database_label(Path::new(&url));
+                let schema = format!("sfp_test_{}", Uuid::new_v4().simple());
+                let opts = PgConnectOptions::from_str(&url)
+                    .map_err(|_| anyhow::anyhow!("{label} is not a PostgreSQL URL"))?;
+                let setup = PgPoolOptions::new()
+                    .max_connections(1)
+                    .connect_with(opts.clone())
+                    .await
+                    .map_err(|e| anyhow::anyhow!("connecting to {label}: {e}"))?;
+                sqlx::raw_sql(&format!("CREATE SCHEMA {schema}"))
+                    .execute(&setup)
+                    .await?;
+                setup.close().await;
+                Self::open_postgres_with(opts.options([("search_path", schema.as_str())]), &label)
+                    .await
+            }
+            _ => Self::open_memory().await,
+        }
+    }
+
+    /// Open a PostgreSQL database. An error never repeats the URL, which
+    /// holds the password.
+    async fn open_postgres(url: &str) -> anyhow::Result<Self> {
+        let label = database_label(Path::new(url));
+        let opts = PgConnectOptions::from_str(url)
+            .map_err(|_| anyhow::anyhow!("{label} is not a PostgreSQL URL the driver can read"))?;
+        Self::open_postgres_with(opts, &label).await
+    }
+
+    async fn open_postgres_with(opts: PgConnectOptions, label: &str) -> anyhow::Result<Self> {
+        let pool = PgPoolOptions::new()
+            .max_connections(8)
+            .acquire_timeout(std::time::Duration::from_secs(30))
+            // A new connection to a distant server takes seconds (TLS, then
+            // signing in); that is not worth a warning each time.
+            .acquire_slow_threshold(std::time::Duration::from_secs(15))
+            // Do not ask "are you there?" before every query: it doubles
+            // the trips to the server. A dead connection fails its query,
+            // and the scan's writes are retried.
+            .test_before_acquire(false)
+            .connect_with(opts)
+            .await
+            .map_err(|e| anyhow::anyhow!("connecting to {label}: {e}"))?;
+        migrate_postgres(&pool)
+            .await
+            .map_err(|e| anyhow::anyhow!("setting up {label}: {e}"))?;
+        let pool = db::Pool::Postgres(pool);
+        let store = Self {
+            read: pool.clone(),
+            pool,
+        };
+        if let Err(e) = store.recover_interrupted().await {
+            tracing::warn!("checking for interrupted scans failed: {e:#}");
+        }
+        Ok(store)
+    }
+
+    /// `LIKE` that ignores the case of ASCII letters, as SQLite's does.
+    fn like(&self) -> &'static str {
+        if self.pool.is_postgres() {
+            "ILIKE"
+        } else {
+            "LIKE"
+        }
+    }
+
     pub async fn create_scan(&self, rec: &ScanRecord) -> anyhow::Result<()> {
-        sqlx::query(
+        db::query(
             "INSERT INTO scan (id,name,target,target_kind,status,modules,created,started,ended) VALUES (?,?,?,?,?,?,?,?,?)",
         )
         .bind(rec.id.to_string())
@@ -349,7 +510,7 @@ impl Store {
     /// Set a scan's event count, for a copy of a scan whose events are not
     /// (yet) all in this store, such as the CLI's view of a server's scans.
     pub async fn set_event_count(&self, id: Uuid, count: i64) -> anyhow::Result<()> {
-        sqlx::query("UPDATE scan SET event_count = ? WHERE id = ?")
+        db::query("UPDATE scan SET event_count = ? WHERE id = ?")
             .bind(count)
             .bind(id.to_string())
             .execute(&self.pool)
@@ -359,7 +520,7 @@ impl Store {
 
     /// Record that the scan's process is alive. See [`HEARTBEAT_EVERY`].
     pub async fn heartbeat(&self, id: Uuid) -> anyhow::Result<()> {
-        sqlx::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
+        db::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
             .bind(Utc::now().to_rfc3339())
             .bind(id.to_string())
             .execute(&self.pool)
@@ -374,7 +535,7 @@ impl Store {
         let cutoff = (Utc::now()
             - chrono::Duration::from_std(stale).unwrap_or(chrono::Duration::zero()))
         .to_rfc3339();
-        let rows = sqlx::query(
+        let rows = db::query(
             "SELECT id, COALESCE(heartbeat, started, created) AS last FROM scan \
              WHERE status IN ('CREATED','RUNNING','PAUSED','STOPPING') \
              AND COALESCE(heartbeat, started, created) < ?",
@@ -391,7 +552,7 @@ impl Store {
             };
             // Only if it is still unfinished: its process may have ended it
             // between the two statements.
-            let done = sqlx::query(
+            let done = db::query(
                 "UPDATE scan SET status='ABORTED', ended=? WHERE id=? \
                  AND status IN ('CREATED','RUNNING','PAUSED','STOPPING')",
             )
@@ -399,7 +560,7 @@ impl Store {
             .bind(&sid)
             .execute(&self.pool)
             .await?;
-            if done.rows_affected() == 0 {
+            if done == 0 {
                 continue;
             }
             let _ = self
@@ -445,7 +606,7 @@ impl Store {
             }
             _ => "UPDATE scan SET status=?, started=started WHERE id=?",
         };
-        let mut query = sqlx::query(q).bind(status.as_str());
+        let mut query = db::query(q).bind(status.as_str());
         if !matches!(
             status,
             ScanStatus::Created | ScanStatus::Paused | ScanStatus::Stopping
@@ -476,30 +637,33 @@ impl Store {
                 .collect();
             let mut n = 0u64;
             for chunk in mine.chunks(INSERT_CHUNK) {
-                let mut q: QueryBuilder<Sqlite> = QueryBuilder::new(
-                    "INSERT OR IGNORE INTO event (id,scan_id,type,data,module,source_id,confidence,visibility,risk,generated,hash,on_target) ",
-                );
-                q.push_values(chunk, |mut b, e| {
-                    b.push_bind(e.id.to_string())
-                        .push_bind(e.scan_id.to_string())
-                        .push_bind(e.event_type.as_str())
-                        .push_bind(e.data.as_str())
-                        .push_bind(e.module.as_str())
-                        .push_bind(e.source_id.map(|s| s.to_string()))
-                        .push_bind(e.confidence as i64)
-                        .push_bind(e.visibility as i64)
-                        .push_bind(e.risk as i64)
-                        .push_bind(e.generated.to_rfc3339())
-                        .push_bind(e.hash.as_str())
-                        .push_bind(e.on_target as i64);
-                });
-                n += q.build().execute(&mut *tx).await?.rows_affected();
+                let mut q = db::query(format!(
+                    "INSERT INTO event (id,scan_id,type,data,module,source_id,confidence,visibility,risk,generated,hash,on_target) \
+                     VALUES {} ON CONFLICT DO NOTHING",
+                    db::values(12, chunk.len())
+                ));
+                for e in chunk {
+                    q = q
+                        .bind(e.id.to_string())
+                        .bind(e.scan_id.to_string())
+                        .bind(e.event_type.as_str())
+                        .bind(e.data.as_str())
+                        .bind(e.module.as_str())
+                        .bind(e.source_id.map(|s| s.to_string()))
+                        .bind(e.confidence as i64)
+                        .bind(e.visibility as i64)
+                        .bind(e.risk as i64)
+                        .bind(e.generated.to_rfc3339())
+                        .bind(e.hash.as_str())
+                        .bind(e.on_target as i64);
+                }
+                n += q.execute_in(&mut tx).await?;
             }
             if n > 0 {
-                sqlx::query("UPDATE scan SET event_count = event_count + ? WHERE id = ?")
+                db::query("UPDATE scan SET event_count = event_count + ? WHERE id = ?")
                     .bind(n as i64)
                     .bind(scan.to_string())
-                    .execute(&mut *tx)
+                    .execute_in(&mut tx)
                     .await?;
             }
             total += n as usize;
@@ -521,16 +685,19 @@ impl Store {
         let sid = scan_id.to_string();
         let mut tx = self.pool.begin().await?;
         for chunk in lines.chunks(INSERT_CHUNK) {
-            let mut q: QueryBuilder<Sqlite> =
-                QueryBuilder::new("INSERT INTO scan_log (scan_id,at,module,level,message) ");
-            q.push_values(chunk, |mut b, (module, level, message)| {
-                b.push_bind(sid.as_str())
-                    .push_bind(at.as_str())
-                    .push_bind(module.as_str())
-                    .push_bind(level.as_str())
-                    .push_bind(message.as_str());
-            });
-            q.build().execute(&mut *tx).await?;
+            let mut q = db::query(format!(
+                "INSERT INTO scan_log (scan_id,at,module,level,message) VALUES {}",
+                db::values(5, chunk.len())
+            ));
+            for (module, level, message) in chunk {
+                q = q
+                    .bind(sid.as_str())
+                    .bind(at.as_str())
+                    .bind(module.as_str())
+                    .bind(level.as_str())
+                    .bind(message.as_str());
+            }
+            q.execute_in(&mut tx).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -547,21 +714,29 @@ impl Store {
             return Ok(());
         }
         let sid = scan_id.to_string();
+        // The larger of two values is MAX(a, b) in SQLite, GREATEST there.
+        let larger = if self.pool.is_postgres() {
+            "GREATEST"
+        } else {
+            "MAX"
+        };
+        let sql = format!(
+            "INSERT INTO module_stat (scan_id,module,handled,errors,busy_ms,slowest_ms) VALUES (?,?,?,?,?,?) \
+             ON CONFLICT(scan_id,module) DO UPDATE SET handled=module_stat.handled+excluded.handled, \
+             errors=module_stat.errors+excluded.errors, busy_ms=module_stat.busy_ms+excluded.busy_ms, \
+             slowest_ms={larger}(module_stat.slowest_ms, excluded.slowest_ms)"
+        );
         let mut tx = self.pool.begin().await?;
         for s in stats {
-            sqlx::query(
-                "INSERT INTO module_stat (scan_id,module,handled,errors,busy_ms,slowest_ms) VALUES (?,?,?,?,?,?) \
-                 ON CONFLICT(scan_id,module) DO UPDATE SET handled=handled+excluded.handled, errors=errors+excluded.errors, \
-                 busy_ms=busy_ms+excluded.busy_ms, slowest_ms=MAX(slowest_ms, excluded.slowest_ms)",
-            )
-            .bind(&sid)
-            .bind(&s.module)
-            .bind(s.handled as i64)
-            .bind(s.errors as i64)
-            .bind(s.busy_ms as i64)
-            .bind(s.slowest_ms as i64)
-            .execute(&mut *tx)
-            .await?;
+            db::query(sql.as_str())
+                .bind(&sid)
+                .bind(&s.module)
+                .bind(s.handled as i64)
+                .bind(s.errors as i64)
+                .bind(s.busy_ms as i64)
+                .bind(s.slowest_ms as i64)
+                .execute_in(&mut tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(())
@@ -572,7 +747,7 @@ impl Store {
         &self,
         scan_id: Uuid,
     ) -> anyhow::Result<Vec<crate::scan::ModuleStat>> {
-        let rows = sqlx::query(
+        let rows = db::query(
             "SELECT module, handled, errors, busy_ms, slowest_ms FROM module_stat WHERE scan_id=? ORDER BY busy_ms DESC, module",
         )
         .bind(scan_id.to_string())
@@ -597,7 +772,7 @@ impl Store {
         level: &str,
         message: &str,
     ) -> anyhow::Result<()> {
-        sqlx::query("INSERT INTO scan_log (scan_id,at,module,level,message) VALUES (?,?,?,?,?)")
+        db::query("INSERT INTO scan_log (scan_id,at,module,level,message) VALUES (?,?,?,?,?)")
             .bind(scan_id.to_string())
             .bind(Utc::now().to_rfc3339())
             .bind(module)
@@ -621,14 +796,15 @@ impl Store {
             } else {
                 v.as_str()
             };
-            sqlx::query(
-                "INSERT OR REPLACE INTO scan_config (scan_id,module,key,value) VALUES (?,?,?,?)",
+            db::query(
+                "INSERT INTO scan_config (scan_id,module,key,value) VALUES (?,?,?,?) \
+                 ON CONFLICT(scan_id,module,key) DO UPDATE SET value=excluded.value",
             )
             .bind(scan_id.to_string())
             .bind(module)
-            .bind(k)
+            .bind(k.as_str())
             .bind(v)
-            .execute(&mut *tx)
+            .execute_in(&mut tx)
             .await?;
         }
         tx.commit().await?;
@@ -641,7 +817,7 @@ impl Store {
         scan_id: Uuid,
         module: &str,
     ) -> anyhow::Result<crate::ModuleOptions> {
-        let rows = sqlx::query("SELECT key, value FROM scan_config WHERE scan_id=? AND module=?")
+        let rows = db::query("SELECT key, value FROM scan_config WHERE scan_id=? AND module=?")
             .bind(scan_id.to_string())
             .bind(module)
             .fetch_all(&self.read)
@@ -653,7 +829,7 @@ impl Store {
     }
 
     pub async fn list_scans(&self) -> anyhow::Result<Vec<ScanRecord>> {
-        let rows = sqlx::query("SELECT * FROM scan ORDER BY created DESC, id")
+        let rows = db::query("SELECT * FROM scan ORDER BY created DESC, id")
             .fetch_all(&self.read)
             .await?;
         rows.iter().map(Self::row_to_scan).collect()
@@ -665,7 +841,7 @@ impl Store {
         limit: i64,
         offset: i64,
     ) -> anyhow::Result<Vec<ScanRecord>> {
-        let rows = sqlx::query("SELECT * FROM scan ORDER BY created DESC, id LIMIT ? OFFSET ?")
+        let rows = db::query("SELECT * FROM scan ORDER BY created DESC, id LIMIT ? OFFSET ?")
             .bind(limit.max(0))
             .bind(offset.max(0))
             .fetch_all(&self.read)
@@ -675,13 +851,14 @@ impl Store {
 
     /// How many scans are stored.
     pub async fn count_scans(&self) -> anyhow::Result<i64> {
-        Ok(sqlx::query_scalar("SELECT COUNT(*) FROM scan")
+        db::query("SELECT COUNT(*) FROM scan")
             .fetch_one(&self.read)
-            .await?)
+            .await?
+            .first()
     }
 
     pub async fn get_scan(&self, id: Uuid) -> anyhow::Result<Option<ScanRecord>> {
-        let row = sqlx::query("SELECT * FROM scan WHERE id = ?")
+        let row = db::query("SELECT * FROM scan WHERE id = ?")
             .bind(id.to_string())
             .fetch_optional(&self.read)
             .await?;
@@ -690,17 +867,18 @@ impl Store {
 
     /// The most recent scan of the same target created before `id`.
     pub async fn previous_scan(&self, id: Uuid) -> anyhow::Result<Option<Uuid>> {
-        let prev: Option<String> = sqlx::query_scalar(
+        let prev = db::query(
             "SELECT p.id FROM scan s JOIN scan p ON p.target = s.target AND p.created < s.created \
              WHERE s.id = ? AND p.id != s.id ORDER BY p.created DESC LIMIT 1",
         )
         .bind(id.to_string())
         .fetch_optional(&self.read)
         .await?;
+        let prev: Option<String> = prev.map(|r| r.first()).transpose()?;
         Ok(prev.and_then(|s| Uuid::parse_str(&s).ok()))
     }
 
-    fn row_to_scan(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<ScanRecord> {
+    fn row_to_scan(r: &db::Row) -> anyhow::Result<ScanRecord> {
         let parse = |s: Option<String>| {
             s.and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
                 .map(|d| d.with_timezone(&Utc))
@@ -735,7 +913,7 @@ impl Store {
     }
 
     /// The `WHERE` clause (after `scan_id=?`) and its values for a filter.
-    fn event_where(filter: &EventFilter<'_>) -> (String, Vec<String>) {
+    fn event_where(&self, filter: &EventFilter<'_>) -> (String, Vec<String>) {
         let mut sql = String::new();
         let mut binds = Vec::new();
         // `types` may name several types, comma-separated ("A,B,C").
@@ -762,7 +940,7 @@ impl Store {
                 .replace('\\', "\\\\")
                 .replace('%', "\\%")
                 .replace('_', "\\_");
-            sql.push_str(" AND data LIKE ? ESCAPE '\\'");
+            sql.push_str(&format!(" AND data {} ? ESCAPE '\\'", self.like()));
             binds.push(format!("%{escaped}%"));
         }
         (sql, binds)
@@ -776,11 +954,11 @@ impl Store {
         limit: i64,
         offset: i64,
     ) -> anyhow::Result<Vec<Event>> {
-        let (cond, binds) = Self::event_where(filter);
+        let (cond, binds) = self.event_where(filter);
         let sql = format!(
             "SELECT * FROM event WHERE scan_id=?{cond} ORDER BY generated, id LIMIT ? OFFSET ?"
         );
-        let mut q = sqlx::query(&sql).bind(scan_id.to_string());
+        let mut q = db::query(sql.as_str()).bind(scan_id.to_string());
         for b in &binds {
             q = q.bind(b);
         }
@@ -798,13 +976,13 @@ impl Store {
         scan_id: Uuid,
         filter: &EventFilter<'_>,
     ) -> anyhow::Result<i64> {
-        let (cond, binds) = Self::event_where(filter);
+        let (cond, binds) = self.event_where(filter);
         let sql = format!("SELECT COUNT(*) FROM event WHERE scan_id=?{cond}");
-        let mut q = sqlx::query_scalar(&sql).bind(scan_id.to_string());
+        let mut q = db::query(sql).bind(scan_id.to_string());
         for b in &binds {
             q = q.bind(b);
         }
-        Ok(q.fetch_one(&self.read).await?)
+        q.fetch_one(&self.read).await?.first()
     }
 
     /// The page of events that follows the event `after` (the first page
@@ -818,17 +996,18 @@ impl Store {
         after: Option<Uuid>,
         limit: i64,
     ) -> anyhow::Result<Vec<Event>> {
-        let (cond, binds) = Self::event_where(filter);
+        let (cond, binds) = self.event_where(filter);
         let from: Option<(String, String)> = match after {
             None => None,
             Some(id) => {
-                let at: Option<String> =
-                    sqlx::query_scalar("SELECT generated FROM event WHERE id=? AND scan_id=?")
-                        .bind(id.to_string())
-                        .bind(scan_id.to_string())
-                        .fetch_optional(&self.read)
-                        .await?;
-                let at = at.ok_or_else(|| anyhow::anyhow!("no event {id} in this scan"))?;
+                let at = db::query("SELECT generated FROM event WHERE id=? AND scan_id=?")
+                    .bind(id.to_string())
+                    .bind(scan_id.to_string())
+                    .fetch_optional(&self.read)
+                    .await?;
+                let at: String = at
+                    .ok_or_else(|| anyhow::anyhow!("no event {id} in this scan"))?
+                    .first()?;
                 Some((at, id.to_string()))
             }
         };
@@ -840,7 +1019,7 @@ impl Store {
         let sql = format!(
             "SELECT * FROM event WHERE scan_id=?{cond}{cursor} ORDER BY generated, id LIMIT ?"
         );
-        let mut q = sqlx::query(&sql).bind(scan_id.to_string());
+        let mut q = db::query(sql.as_str()).bind(scan_id.to_string());
         for b in &binds {
             q = q.bind(b);
         }
@@ -859,7 +1038,7 @@ impl Store {
                 "SELECT * FROM event WHERE scan_id=? AND id IN ({})",
                 vec!["?"; chunk.len()].join(",")
             );
-            let mut q = sqlx::query(&sql).bind(scan_id.to_string());
+            let mut q = db::query(sql.as_str()).bind(scan_id.to_string());
             for id in chunk {
                 q = q.bind(id.to_string());
             }
@@ -877,17 +1056,17 @@ impl Store {
     pub async fn module_health(&self, scan_id: Uuid) -> anyhow::Result<Vec<ModuleHealth>> {
         let sid = scan_id.to_string();
         let events =
-            sqlx::query("SELECT module, COUNT(*) AS n FROM event WHERE scan_id=? GROUP BY module")
+            db::query("SELECT module, COUNT(*) AS n FROM event WHERE scan_id=? GROUP BY module")
                 .bind(&sid)
                 .fetch_all(&self.read)
                 .await?;
-        let errors = sqlx::query(
+        let errors = db::query(
             "SELECT module, COUNT(*) AS n FROM scan_log WHERE scan_id=? AND level='ERROR' GROUP BY module",
         )
         .bind(&sid)
         .fetch_all(&self.read)
         .await?;
-        let skipped = sqlx::query(
+        let skipped = db::query(
             "SELECT DISTINCT module FROM scan_log WHERE scan_id=? AND level='WARN' AND message LIKE '%skipped%'",
         )
         .bind(&sid)
@@ -927,7 +1106,7 @@ impl Store {
     }
 
     pub async fn summary(&self, scan_id: Uuid) -> anyhow::Result<Vec<(String, i64)>> {
-        let rows = sqlx::query(
+        let rows = db::query(
             "SELECT type, COUNT(*) AS n FROM event WHERE scan_id=? GROUP BY type ORDER BY n DESC",
         )
         .bind(scan_id.to_string())
@@ -937,7 +1116,7 @@ impl Store {
     }
 
     pub async fn logs(&self, scan_id: Uuid, limit: i64) -> anyhow::Result<Vec<LogLine>> {
-        let rows = sqlx::query("SELECT * FROM scan_log WHERE scan_id=? ORDER BY at DESC LIMIT ?")
+        let rows = db::query("SELECT * FROM scan_log WHERE scan_id=? ORDER BY at DESC LIMIT ?")
             .bind(scan_id.to_string())
             .bind(limit)
             .fetch_all(&self.read)
@@ -959,7 +1138,7 @@ impl Store {
     /// One stored event of a scan.
     pub async fn get_event(&self, scan_id: Uuid, id: Uuid) -> anyhow::Result<Option<Event>> {
         // The writer connection: the event may have been stored a moment ago.
-        let row = sqlx::query("SELECT * FROM event WHERE id=? AND scan_id=?")
+        let row = db::query("SELECT * FROM event WHERE id=? AND scan_id=?")
             .bind(id.to_string())
             .bind(scan_id.to_string())
             .fetch_optional(&self.pool)
@@ -973,31 +1152,33 @@ impl Store {
         &self,
         scan_id: Uuid,
     ) -> anyhow::Result<Vec<(Uuid, String, String, String)>> {
-        let mut rows = sqlx::query("SELECT id, type, module, hash FROM event WHERE scan_id=?")
-            .bind(scan_id.to_string())
-            .fetch(&self.read);
         let mut out = Vec::new();
-        while let Some(r) = rows.try_next().await? {
-            out.push((
-                Uuid::parse_str(&r.get::<String, _>("id"))?,
-                r.get("type"),
-                r.get("module"),
-                r.get("hash"),
-            ));
-        }
+        db::query("SELECT id, type, module, hash FROM event WHERE scan_id=?")
+            .bind(scan_id.to_string())
+            .fetch_each(&self.read, |r| {
+                out.push((
+                    Uuid::parse_str(&r.get::<String, _>("id"))?,
+                    r.get("type"),
+                    r.get("module"),
+                    r.get("hash"),
+                ));
+                Ok(())
+            })
+            .await?;
         Ok(out)
     }
 
     /// Every event of a scan, for the correlation engine.
     pub async fn all_events(&self, scan_id: Uuid) -> anyhow::Result<Vec<Event>> {
         let sid = scan_id.to_string();
-        let mut rows = sqlx::query("SELECT * FROM event WHERE scan_id=?")
-            .bind(&sid)
-            .fetch(&self.read);
         let mut out = Vec::new();
-        while let Some(r) = rows.try_next().await? {
-            out.push(Self::row_to_event(&r)?);
-        }
+        db::query("SELECT * FROM event WHERE scan_id=?")
+            .bind(&sid)
+            .fetch_each(&self.read, |r| {
+                out.push(Self::row_to_event(&r)?);
+                Ok(())
+            })
+            .await?;
         Ok(out)
     }
 
@@ -1007,12 +1188,12 @@ impl Store {
         items: &[crate::correlation::Correlation],
     ) -> anyhow::Result<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("DELETE FROM correlation WHERE scan_id=?")
+        db::query("DELETE FROM correlation WHERE scan_id=?")
             .bind(scan_id.to_string())
-            .execute(&mut *tx)
+            .execute_in(&mut tx)
             .await?;
         for c in items {
-            sqlx::query("INSERT INTO correlation (id,scan_id,rule_id,rule_name,risk,title,event_ids) VALUES (?,?,?,?,?,?,?)")
+            db::query("INSERT INTO correlation (id,scan_id,rule_id,rule_name,risk,title,event_ids) VALUES (?,?,?,?,?,?,?)")
                 .bind(c.id.to_string())
                 .bind(scan_id.to_string())
                 .bind(&c.rule_id)
@@ -1020,7 +1201,7 @@ impl Store {
                 .bind(&c.risk)
                 .bind(&c.title)
                 .bind(serde_json::to_string(&c.event_ids)?)
-                .execute(&mut *tx)
+                .execute_in(&mut tx)
                 .await?;
         }
         tx.commit().await?;
@@ -1031,7 +1212,7 @@ impl Store {
         &self,
         scan_id: Uuid,
     ) -> anyhow::Result<Vec<crate::correlation::Correlation>> {
-        let rows = sqlx::query(
+        let rows = db::query(
             "SELECT * FROM correlation WHERE scan_id=? ORDER BY CASE risk WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 WHEN 'LOW' THEN 2 ELSE 3 END, title",
         )
         .bind(scan_id.to_string())
@@ -1084,14 +1265,14 @@ impl Store {
         let sid = id.to_string();
         let mut tx = self.pool.begin().await?;
         for table in ["scan_log", "scan_config"] {
-            sqlx::query(&format!("DELETE FROM {table} WHERE scan_id=?"))
+            db::query(format!("DELETE FROM {table} WHERE scan_id=?"))
                 .bind(&sid)
-                .execute(&mut *tx)
+                .execute_in(&mut tx)
                 .await?;
         }
-        sqlx::query("DELETE FROM scan WHERE id=?")
+        db::query("DELETE FROM scan WHERE id=?")
             .bind(&sid)
-            .execute(&mut *tx)
+            .execute_in(&mut tx)
             .await?;
         tx.commit().await?;
         Ok(())
@@ -1106,11 +1287,11 @@ impl Store {
         before: DateTime<Utc>,
         keep_per_target: usize,
     ) -> anyhow::Result<Vec<ScanRecord>> {
-        let rows = sqlx::query(
+        let rows = db::query(
             "SELECT * FROM (\
                 SELECT s.*, ROW_NUMBER() OVER (PARTITION BY target ORDER BY created DESC, id) AS nth \
                 FROM scan s\
-             ) WHERE nth > ? AND created < ? AND status IN ('FINISHED','ABORTED','FAILED') \
+             ) ranked WHERE nth > ? AND created < ? AND status IN ('FINISHED','ABORTED','FAILED') \
              ORDER BY created, id",
         )
         .bind(keep_per_target as i64)
@@ -1133,15 +1314,24 @@ impl Store {
         Ok(gone)
     }
 
-    /// The size of the database, in bytes (its pages; the write-ahead log is
-    /// not counted).
+    /// The size of the database, in bytes (SQLite: its pages, the
+    /// write-ahead log is not counted; PostgreSQL: the whole database).
     pub async fn size_bytes(&self) -> anyhow::Result<u64> {
-        let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+        if self.pool.is_postgres() {
+            let bytes: i64 = db::query("SELECT pg_database_size(current_database())")
+                .fetch_one(&self.pool)
+                .await?
+                .first()?;
+            return Ok(bytes.max(0) as u64);
+        }
+        let pages: i64 = db::query("PRAGMA page_count")
             .fetch_one(&self.pool)
-            .await?;
-        let page: i64 = sqlx::query_scalar("PRAGMA page_size")
+            .await?
+            .first()?;
+        let page: i64 = db::query("PRAGMA page_size")
             .fetch_one(&self.pool)
-            .await?;
+            .await?
+            .first()?;
         Ok((pages.max(0) as u64) * (page.max(0) as u64))
     }
 
@@ -1149,15 +1339,18 @@ impl Store {
     /// pages for reuse otherwise, so the file never shrinks on its own. Needs
     /// free disk space of about the database's size, and fails while another
     /// process is writing to the database.
+    ///
+    /// On PostgreSQL the space is marked for reuse, which is what its own
+    /// housekeeping does; the server decides when files shrink.
     pub async fn vacuum(&self) -> anyhow::Result<()> {
-        sqlx::raw_sql("VACUUM").execute(&self.pool).await?;
-        let _ = sqlx::raw_sql("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(&self.pool)
-            .await;
+        self.pool.run("VACUUM").await?;
+        if !self.pool.is_postgres() {
+            let _ = self.pool.run("PRAGMA wal_checkpoint(TRUNCATE)").await;
+        }
         Ok(())
     }
 
-    fn row_to_event(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<Event> {
+    fn row_to_event(r: &db::Row) -> anyhow::Result<Event> {
         Ok(Event {
             id: Uuid::parse_str(&r.get::<String, _>("id"))?,
             scan_id: Uuid::parse_str(&r.get::<String, _>("scan_id"))?,
@@ -1186,7 +1379,7 @@ mod tests {
     use crate::Event;
 
     async fn seed() -> (Store, Uuid) {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let scan_id = Uuid::new_v4();
         store
             .create_scan(&ScanRecord {
@@ -1204,6 +1397,33 @@ mod tests {
             .await
             .unwrap();
         (store, scan_id)
+    }
+
+    /// Housekeeping, not a test: remove the schemas `open_for_tests` left on
+    /// the PostgreSQL server named by `SPIDERFOOTPLUS_TEST_POSTGRES`.
+    /// `cargo test -p spiderfootplus-core drop_test_schemas -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn drop_test_schemas() {
+        let url = std::env::var("SPIDERFOOTPLUS_TEST_POSTGRES").expect("the server's URL");
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(PgConnectOptions::from_str(&url).unwrap())
+            .await
+            .unwrap();
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT schema_name::text FROM information_schema.schemata WHERE schema_name LIKE 'sfp\\_test\\_%'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        for name in &names {
+            sqlx::raw_sql(&format!("DROP SCHEMA \"{name}\" CASCADE"))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        println!("dropped {} schemas", names.len());
     }
 
     fn temp_db(name: &str) -> std::path::PathBuf {
@@ -1252,17 +1472,18 @@ mod tests {
         let scans = store.list_scans().await.unwrap();
         assert_eq!(scans.len(), 1);
         assert_eq!(scans[0].event_count, 3);
-        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        let version: i64 = db::query("PRAGMA user_version")
             .fetch_one(&store.pool)
             .await
+            .unwrap()
+            .first()
             .unwrap();
         assert_eq!(version, MIGRATIONS.len() as i64);
-        let old_index: Option<String> = sqlx::query_scalar(
-            "SELECT name FROM sqlite_master WHERE type='index' AND name='event_scan'",
-        )
-        .fetch_optional(&store.pool)
-        .await
-        .unwrap();
+        let old_index =
+            db::query("SELECT name FROM sqlite_master WHERE type='index' AND name='event_scan'")
+                .fetch_optional(&store.pool)
+                .await
+                .unwrap();
         assert!(old_index.is_none());
         drop(store);
         // Opening again runs nothing twice.
@@ -1277,7 +1498,7 @@ mod tests {
         store.insert_events(&[root]).await.unwrap();
         // Last heard from ten minutes ago.
         let then = (Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
-        sqlx::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
+        db::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
             .bind(&then)
             .bind(dead.to_string())
             .execute(&store.pool)
@@ -1392,9 +1613,11 @@ mod tests {
         store.save_config(scan, "m", &opts).await.unwrap();
         store.delete_scan(scan).await.unwrap();
         for table in ["scan_log", "scan_config", "event", "scan"] {
-            let left: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+            let left: i64 = db::query(format!("SELECT COUNT(*) FROM {table}"))
                 .fetch_one(&store.pool)
                 .await
+                .unwrap()
+                .first()
                 .unwrap();
             assert_eq!(left, 0, "{table}");
         }
@@ -1402,7 +1625,7 @@ mod tests {
 
     #[tokio::test]
     async fn prune_keeps_the_newest_scan_of_each_target_and_unfinished_ones() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mk = |target: &str, days: i64, status: ScanStatus| ScanRecord {
             id: Uuid::new_v4(),
             name: "t".into(),
@@ -1470,7 +1693,7 @@ mod tests {
 
     #[tokio::test]
     async fn previous_scan_is_the_latest_earlier_scan_of_the_target() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mk = |target: &str, mins: i64| ScanRecord {
             id: Uuid::new_v4(),
             name: "t".into(),

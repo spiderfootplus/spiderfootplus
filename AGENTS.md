@@ -19,7 +19,7 @@ every link, script default and badge.
 
 | Path | What lives there |
 | --- | --- |
-| `crates/spiderfootplus-core` | event model and taxonomy, scan engine, SQLite store, HTTP client, correlation engine, exports |
+| `crates/spiderfootplus-core` | event model and taxonomy, scan engine, store (SQLite or PostgreSQL), HTTP client, correlation engine, exports |
 | `crates/spiderfootplus-modules` | native Rust modules, one file each, registered in `src/lib.rs` |
 | `crates/spiderfootplus-templates` | YAML vulnerability-template engine; bundled templates in `templates/` |
 | `crates/spiderfootplus-api` | axum REST API, `static/openapi.yaml`, embedded web UI (`static/index.html` + `static/ui/`) |
@@ -65,6 +65,9 @@ smoke-tests both macOS targets. CI also runs:
   script error.
 - **coverage**: `cargo llvm-cov` over the workspace, written to the job
   summary. A report, not a gate.
+- **postgres**: `cargo test --workspace --locked` again with
+  `SPIDERFOOTPLUS_TEST_POSTGRES` set to a PostgreSQL service, so the tests
+  that use `Store::open_for_tests()` run on PostgreSQL too.
 - **cargo-deny** (`deny.toml`): advisories, licences, bans, sources. It
   passes. The upstream advisories that cannot be fixed on Rust 1.89 are
   listed in `deny.toml`, each with the reason it does not apply; remove an
@@ -111,6 +114,11 @@ spiderfootplus try crtsh DOMAIN_NAME example.com   # run one module on one input
   crate, which asks for IPv4 and IPv6 together; "is this address public" and
   `host:port` text come from `net.rs` there. A module that keeps its own copy
   drifts from the others.
+- **One query, two databases.** The store's SQL goes through `store/db.rs`
+  and must run on SQLite and PostgreSQL: `?` for values, text and 64-bit
+  integer columns only, no `rowid`, `PRAGMA` or `INSERT OR ...` outside a
+  branch on `is_postgres()`. A test that needs a database calls
+  `Store::open_for_tests()`.
 - **CHANGELOG.** Add user-facing changes under `## [Unreleased]` in
   `CHANGELOG.md` (Keep a Changelog format).
 - **Counts in prose.** The README quotes module, template, detector, rule and
