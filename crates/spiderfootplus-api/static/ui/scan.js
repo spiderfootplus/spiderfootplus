@@ -225,6 +225,7 @@ function renderFrame() {
           <button class="btn" data-export="json">JSON</button>
           <button class="btn" data-export="csv">CSV</button>
           <button class="btn" data-export="gexf">GEXF</button>
+          <button class="btn" data-export="xlsx" title="An Excel workbook: summary, findings and events">Excel</button>
           ${rw && done ? html`<button class="btn danger" data-act="delete">Delete</button>` : ""}
         </div>
       </div>
@@ -744,7 +745,7 @@ async function renderEvents(box) {
     const pages = Math.max(1, Math.ceil(rows.length / per));
     st.page = Math.min(st.page, pages - 1);
     const slice = rows.slice(st.page * per, st.page * per + per);
-    const ids = slice.map((e) => e.id).join(",");
+    const ids = slice.map((e) => e.id + (e.false_positive ? "!" : "")).join(",");
     if (ids !== shown) {
       shown = ids;
       keepFocus($("#erows"), "data-ev", () => paintRows(slice));
@@ -760,9 +761,9 @@ async function renderEvents(box) {
       $("#erows"),
       slice.length
         ? slice.map(
-            (e) => html`<tr class="click" data-ev="${e.id}" tabindex="0">
+            (e) => html`<tr class="click ${e.false_positive ? "fp" : ""}" data-ev="${e.id}" tabindex="0">
               <td class="type">${typeLabel(e.event_type)}</td>
-              <td class="data">${String(e.data).slice(0, 400)}${String(e.data).length > 400 ? "…" : ""}</td>
+              <td class="data">${e.false_positive ? html`<span class="tag fp">false positive</span> ` : ""}${String(e.data).slice(0, 400)}${String(e.data).length > 400 ? "…" : ""}</td>
               <td class="type">${e.module}</td>
               <td>${e.risk ? html`<div class="riskbar" title="risk ${e.risk}"><i style="width:${e.risk}%"></i></div>` : ""}</td>
               <td class="type">${new Date(e.generated).toLocaleTimeString()}</td></tr>`
@@ -895,15 +896,20 @@ export function openEvent(id) {
     cur = cur.source_id && S.byId.get(cur.source_id);
   }
   const kids = S.children?.get(e.id) || [];
+  const canMark = !readOnly() && e.event_type !== "ROOT";
   const d = document.createElement("dialog");
   d.className = "drawer";
   mount(
     d,
     html`<div class="dh"><h2 class="grow" data-title>${typeLabel(e.event_type)}<span class="sr-only"> event details</span></h2>
       <button class="btn sm" data-copy title="Copy the event's data">Copy</button>
+      ${canMark
+        ? html`<button class="btn sm" data-fp title="${e.false_positive ? "Count this event again when findings are worked out" : "This is not true of the target: leave it, and what was found from it, out of the findings"}">${e.false_positive ? "Not a false positive" : "False positive"}</button>`
+        : ""}
       <a class="btn sm" href="${link("graph", { focus: e.id })}">Graph</a>
       <button class="btn sm icon" data-close aria-label="Close the event details">✕</button></div>
     <div class="db stack">
+      ${e.false_positive ? html`<div class="banner warn">Marked as a false positive. Findings leave out this event and the ${kids.length} found from it.</div>` : ""}
       <pre>${e.data}</pre>
       <dl class="kv">
         <dt>type</dt><dd>${e.event_type}</dd>
@@ -929,6 +935,8 @@ export function openEvent(id) {
   d.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-close]")) return closeDrawer();
     if (ev.target.closest("[data-copy]")) return copy(e.data);
+    const fp = ev.target.closest("[data-fp]");
+    if (fp) return markFalsePositive(e, fp);
     if (ev.target.closest("a")) return closeDrawer({ restoreFocus: false });
     const b = ev.target.closest("[data-ev]");
     if (b) openEvent(b.dataset.ev);
@@ -944,6 +952,32 @@ export function openEvent(id) {
   };
   drawer = me;
   $("[data-close]", d).focus();
+}
+
+// Mark an event as a false positive, or clear the mark. The server works the
+// findings out again, so they and the grade are read back.
+async function markFalsePositive(e, btn) {
+  const id = S.id;
+  const value = !e.false_positive;
+  btn.disabled = true;
+  try {
+    const r = await api(`/scans/${id}/false-positives`, { method: "PUT", body: { events: [e.id], false_positive: value } });
+    if (S?.id !== id) return;
+    e.false_positive = value;
+    await loadCore();
+    if (S?.id !== id) return;
+    toast(
+      isLive(S.scan.status)
+        ? value ? "Marked. Findings leave it out when the scan ends." : "Mark cleared."
+        : `${value ? "Marked as a false positive" : "Mark cleared"}. The scan now has ${fmt(r.findings)} finding${r.findings === 1 ? "" : "s"}.`
+    );
+    renderFrame();
+    await renderTab();
+    openEvent(e.id);
+  } catch (err) {
+    toast(err.message, "error");
+    btn.disabled = false;
+  }
 }
 
 // ---- graph ------------------------------------------------------------------------------------

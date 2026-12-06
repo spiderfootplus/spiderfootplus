@@ -158,14 +158,22 @@ try {
     return ["FINISHED", "ABORTED", "FAILED"].includes(s.status) ? s : null;
   });
   if (scan.status !== "FINISHED") throw new Error(`the scan ended as ${scan.status}`);
+  // One event marked as a false positive, so the events page has one to show.
+  const events = await getJson(`/api/scans/${id}/events`);
+  const marked = await fetch(`${base}/api/scans/${id}/false-positives`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ events: [events.find((e) => e.event_type !== "ROOT").id] }),
+  });
+  if (!marked.ok || (await marked.json()).changed !== 1) throw new Error(`could not mark a false positive: HTTP ${marked.status}`);
   const findings = await getJson(`/api/scans/${id}/correlations`);
 
   // Each page, and text that is only there once the page has drawn its data.
   const checks = [
-    { name: "new scan", hash: "#/", want: ["New scan", "Filter scans", TARGET, "connected"] },
-    { name: "overview", hash: `#/scan/${id}/overview`, want: [TARGET, "Posture", "What was found", "finished"] },
+    { name: "new scan", hash: "#/", want: ["New scan", "Filter scans", TARGET, "connected", "Options for this scan"] },
+    { name: "overview", hash: `#/scan/${id}/overview`, want: [TARGET, "Posture", "What was found", "finished", "Excel"] },
     { name: "findings", hash: `#/scan/${id}/findings`, want: [TARGET, ...findings.slice(0, 1).map((f) => f.title)] },
-    { name: "events", hash: `#/scan/${id}/events`, want: [TARGET, "internet name", "spiderfootplus"] },
+    { name: "events", hash: `#/scan/${id}/events`, want: [TARGET, "internet name", "spiderfootplus", "false positive"] },
     { name: "events, filtered", hash: `#/scan/${id}/events?type=INTERNET_NAME`, want: [TARGET, "internet name"] },
     { name: "graph", hash: `#/scan/${id}/graph`, want: [TARGET, "nodes", "Search nodes"] },
     { name: "changes", hash: `#/scan/${id}/changes`, want: [TARGET] },

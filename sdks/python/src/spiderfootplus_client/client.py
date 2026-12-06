@@ -245,9 +245,12 @@ class Client:
         name: Optional[str] = None,
         modules: Optional[List[str]] = None,
         use_case: Optional[str] = None,
+        options: Optional[Dict[str, Dict[str, str]]] = None,
     ) -> ScanStarted:
         """Start a scan. ``use_case``: passive, footprint (default), investigate or all.
-        ``modules`` is an explicit list; dependencies are not added."""
+        ``modules`` is an explicit list; dependencies are not added.
+        ``options`` sets module options for this scan only, e.g.
+        ``{"port_scan": {"ports": "80,443"}}``; API keys are not accepted here."""
         body: Dict[str, Any] = {"target": target}
         if name is not None:
             body["name"] = name
@@ -255,6 +258,8 @@ class Client:
             body["modules"] = modules
         if use_case is not None:
             body["use_case"] = use_case
+        if options is not None:
+            body["options"] = options
         return self._call("POST", "/api/scans", body=body)
 
     def scan(self, scan_id: str) -> Scan:
@@ -306,6 +311,18 @@ class Client:
         """The scan's findings."""
         return self._call("GET", f"/api/scans/{_q(scan_id)}/correlations")
 
+    def mark_false_positives(
+        self, scan_id: str, events: List[str], false_positive: bool = True
+    ) -> Dict[str, int]:
+        """Mark events (by id) as false positives, or clear the mark with
+        ``false_positive=False``. The findings of a scan that has ended are
+        worked out again without them. Returns ``changed`` and ``findings``."""
+        return self._call(
+            "PUT",
+            f"/api/scans/{_q(scan_id)}/false-positives",
+            body={"events": events, "false_positive": false_positive},
+        )
+
     def grade(self, scan_id: str) -> Grade:
         """Posture grade (A-F) and score."""
         return self._call("GET", f"/api/scans/{_q(scan_id)}/grade")
@@ -319,7 +336,7 @@ class Client:
         return self._call("GET", f"/api/scans/{_q(scan_id)}/diff", query={"against": against})
 
     def export(self, scan_id: str, format: str = "json") -> bytes:
-        """Every event of the scan as a file: json, csv or gexf."""
+        """Every event of the scan as a file: json, csv, gexf, sarif or xlsx."""
         with self._open(
             "GET", f"/api/scans/{_q(scan_id)}/export", query={"format": format}, accept="*/*"
         ) as res:

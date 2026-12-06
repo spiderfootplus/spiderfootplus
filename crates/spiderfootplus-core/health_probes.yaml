@@ -38,6 +38,16 @@
 - { module: gravatar,      event_type: EMAILADDR,   data: test@example.com, target: example.com, expect: false }
 - { module: code_host_recon, event_type: USERNAME,  data: octocat }
 - { module: urlscan,       event_type: DOMAIN_NAME, data: example.com }
+- { module: netblock_hosts, event_type: BGP_AS_OWNER, data: "112", target: AS112 }
+- { module: crypto_address, event_type: BITCOIN_ADDRESS, data: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa }
+- { module: name_pivot,    event_type: HUMAN_NAME,  data: "Linus Torvalds", target: "name:Linus Torvalds" }
+- { module: duckduckgo,    event_type: DOMAIN_NAME, data: cloudflare.com }
+- { module: darkweb_search, event_type: DOMAIN_NAME, data: example.com, expect: false }
+- { module: gleif,         event_type: COMPANY_NAME, data: "Cloudflare, Inc.", target: cloudflare.com }
+- { module: ip_anonymity,  event_type: IP_ADDRESS,  data: 1.1.1.1, expect: false }
+- { module: ip_blocklists, event_type: IP_ADDRESS,  data: 9.9.9.9, expect: false }
+- { module: email_check,   event_type: EMAILADDR,   data: test@mailinator.com, target: mailinator.com }
+- { module: dns_srv,       event_type: DOMAIN_NAME, data: spiderfootplus.com, expect: false }
 
 # Keyed sources: skipped unless you have configured your own key.
 - { module: breach,        event_type: EMAILADDR,   data: test@example.com, expect: false }

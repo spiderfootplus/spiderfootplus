@@ -524,14 +524,16 @@ does the same on a schedule.")]
   spiderfootplus export last --out scan.json
   spiderfootplus export last -o csv > events.csv
   spiderfootplus export last -o gexf --out graph.gexf
-  spiderfootplus export last -o sarif --out findings.sarif")]
+  spiderfootplus export last -o sarif --out findings.sarif
+  spiderfootplus export last -o xlsx --out scan.xlsx")]
     Export {
         /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
         /// full id, or a target you scanned (its newest scan).
         scan_id: String,
-        /// Output format: json, csv, gexf or sarif (findings, for code scanning).
+        /// Output format: json, csv, gexf, sarif (findings, for code
+        /// scanning) or xlsx (an Excel workbook; needs --out).
         #[arg(short, long, visible_alias = "format", default_value = "json", ignore_case = true,
-              value_parser = ["json", "csv", "gexf", "sarif"])]
+              value_parser = ["json", "csv", "gexf", "sarif", "xlsx"])]
         output: String,
         /// Write to a file instead of stdout.
         #[arg(long)]

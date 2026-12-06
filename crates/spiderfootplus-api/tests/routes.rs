@@ -552,11 +552,118 @@ async fn exports_come_in_every_format() {
     assert_eq!(sarif["version"], "2.1.0");
     assert!(sarif["runs"][0]["results"].is_array());
 
-    assert_eq!(export("xlsx").await.status, StatusCode::BAD_REQUEST);
+    let book = export("xlsx").await;
+    assert_eq!(book.status, StatusCode::OK);
+    assert!(book.headers[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .ends_with("spreadsheetml.sheet"));
+    assert!(book.headers[header::CONTENT_DISPOSITION]
+        .to_str()
+        .unwrap()
+        .ends_with(".xlsx\""));
+    // A zip: its first file's header, and the end record with eight files.
+    assert_eq!(&book.body[..4], b"PK");
+    let end = &book.body[book.body.len() - 22..];
+    assert_eq!(&end[..4], b"PK");
+    assert_eq!(end[10], 8);
+
+    assert_eq!(export("pdf").await.status, StatusCode::BAD_REQUEST);
     let r = app
         .get(&format!("/api/scans/{NOWHERE}/export?format=json"))
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn events_are_marked_as_false_positives_and_unmarked() {
+    let app = App::new().await;
+    let id = app.finished().await;
+    let path = format!("/api/scans/{id}/false-positives");
+    let events = app.get(&format!("/api/scans/{id}/events")).await.json();
+    let pick = |ty: &str| {
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["event_type"] == ty)
+            .unwrap()["id"]
+            .clone()
+    };
+    let (ip, root) = (pick("IP_ADDRESS"), pick("ROOT"));
+    let marked = || {
+        let (app, path) = (&app, format!("/api/scans/{id}/events"));
+        async move {
+            app.get(&path)
+                .await
+                .json()
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["false_positive"] == true)
+                .map(|e| e["id"].clone())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert!(marked().await.is_empty());
+
+    let put = |body: Value| app.send(Method::PUT, &path, Some(TOKEN), Some(body));
+    // The target itself cannot be a false positive; an id of no event is ignored.
+    let r = put(json!({"events": [ip, root, NOWHERE]})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["changed"], 1);
+    assert!(r.json()["findings"].is_number());
+    assert_eq!(marked().await, vec![ip.clone()]);
+    assert_eq!(put(json!({"events": [ip]})).await.json()["changed"], 0);
+    let csv = app
+        .get(&format!("/api/scans/{id}/export?format=json"))
+        .await
+        .json();
+    assert_eq!(
+        csv["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["false_positive"] == true)
+            .count(),
+        1
+    );
+
+    let r = put(json!({"events": [ip], "false_positive": false})).await;
+    assert_eq!(r.json()["changed"], 1);
+    assert!(marked().await.is_empty());
+
+    assert!(put(json!({"events": "all"})).await.status.is_client_error());
+    let r = app
+        .send(
+            Method::PUT,
+            &format!("/api/scans/{NOWHERE}/false-positives"),
+            Some(TOKEN),
+            Some(json!({"events": []})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_scan_takes_options_of_its_own_but_no_secrets() {
+    let app = App::new().await;
+    let start = |options: Value| {
+        app.post(
+            "/api/scans",
+            json!({"target": "example.com", "modules": ["keyed"], "options": options}),
+        )
+    };
+    let r = start(json!({"keyed": {"api_key": "secret-value"}})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(!r.text().contains("secret-value"));
+    let r = start(json!({"keyed": {"no_such_option": "1"}})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.text().contains("no_such_option"));
+    let r = start(json!({"no_such_module": {"x": "1"}})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = start(json!({})).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
 }
 
 #[tokio::test]

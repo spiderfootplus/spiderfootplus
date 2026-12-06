@@ -74,6 +74,7 @@ class Event(TypedDict, total=False):
     generated: str
     hash: str
     on_target: bool
+    false_positive: bool
 
 
 class Correlation(TypedDict, total=False):

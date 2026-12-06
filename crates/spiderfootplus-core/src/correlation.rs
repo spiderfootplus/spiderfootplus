@@ -758,13 +758,43 @@ pub fn run_bundled(scan_id: Uuid, events: Vec<Event>) -> Vec<Correlation> {
     run_many(&refs, scan_id, &g)
 }
 
+/// The events findings are worked out from: everything except what a person
+/// marked as a false positive and what was derived from it. A host that is
+/// not the target's takes its ports, pages and vulnerabilities with it.
+pub fn without_false_positives(events: Vec<Event>) -> Vec<Event> {
+    let mut out: HashSet<Uuid> = events
+        .iter()
+        .filter(|e| e.false_positive)
+        .map(|e| e.id)
+        .collect();
+    if out.is_empty() {
+        return events;
+    }
+    // Events are not stored parents-first, so repeat until nothing is added.
+    loop {
+        let before = out.len();
+        for e in &events {
+            if e.source_id.is_some_and(|s| out.contains(&s)) {
+                out.insert(e.id);
+            }
+        }
+        if out.len() == before {
+            break;
+        }
+    }
+    events
+        .into_iter()
+        .filter(|e| !out.contains(&e.id))
+        .collect()
+}
+
 /// Load a stored scan's events and run the bundled rules over them, off the
 /// async runtime.
 pub async fn correlate_scan(
     store: &crate::store::Store,
     scan_id: Uuid,
 ) -> anyhow::Result<Vec<Correlation>> {
-    let events = store.all_events(scan_id).await?;
+    let events = without_false_positives(store.all_events(scan_id).await?);
     Ok(tokio::task::spawn_blocking(move || run_bundled(scan_id, events)).await?)
 }
 
@@ -774,6 +804,98 @@ mod tests {
 
     fn ev(scan: Uuid, t: &str, d: impl Into<String>, m: &str, src: Option<&Event>) -> Event {
         Event::new(scan, t, d, m, src)
+    }
+
+    #[test]
+    fn zone_transfer_and_look_alike_rules_fire_on_what_the_modules_emit() {
+        let scan = Uuid::new_v4();
+        let root = Event::root(scan, "example.com");
+        let ns = ev(scan, "PROVIDER_DNS", "ns1.example.com", "dns", Some(&root));
+        let axfr = ev(
+            scan,
+            "VULNERABILITY_GENERAL",
+            "[dns_posture] name server ns1.example.com allows zone transfer (AXFR) of example.com",
+            "dns_posture",
+            Some(&ns),
+        );
+        let other = ev(
+            scan,
+            "VULNERABILITY_GENERAL",
+            "[dns_posture] no DNSSEC",
+            "dns_posture",
+            Some(&ns),
+        );
+        let twin = ev(
+            scan,
+            "SIMILARDOMAIN",
+            "examp1e.com",
+            "typosquat",
+            Some(&root),
+        );
+        let refers = ev(
+            scan,
+            "AFFILIATE_INTERNET_NAME",
+            "examp1e.com",
+            "similar_crossref",
+            Some(&twin),
+        );
+        // The same type from another parent is not a look-alike.
+        let partner = ev(
+            scan,
+            "AFFILIATE_INTERNET_NAME",
+            "partner.example",
+            "similar_crossref",
+            Some(&root),
+        );
+        let found = run_bundled(scan, vec![root, ns, axfr, other, twin, refers, partner]);
+        let of = |rule: &str| -> Vec<&str> {
+            found
+                .iter()
+                .filter(|c| c.rule_id == rule)
+                .map(|c| c.title.as_str())
+                .collect()
+        };
+        assert_eq!(
+            of("dns_zone_transfer_possible"),
+            vec!["DNS zone transfer possible for ns1.example.com"]
+        );
+        assert_eq!(
+            of("strong_similardomain_crossref"),
+            vec!["Look-alike domain refers to the target: examp1e.com"]
+        );
+    }
+
+    #[test]
+    fn a_false_positive_takes_what_was_derived_from_it() {
+        let scan = Uuid::new_v4();
+        let root = Event::root(scan, "example.com");
+        let mut host = ev(scan, "INTERNET_NAME", "old.example.com", "m", Some(&root));
+        let port = ev(
+            scan,
+            "TCP_PORT_OPEN",
+            "old.example.com:3306",
+            "m",
+            Some(&host),
+        );
+        let banner = ev(scan, "TCP_PORT_OPEN_BANNER", "mysql", "m", Some(&port));
+        let other = ev(scan, "INTERNET_NAME", "www.example.com", "m", Some(&root));
+        let all = |host: &Event| {
+            // Children before parents, as a store may return them.
+            vec![
+                banner.clone(),
+                port.clone(),
+                host.clone(),
+                other.clone(),
+                root.clone(),
+            ]
+        };
+        assert_eq!(without_false_positives(all(&host)).len(), 5);
+        host.false_positive = true;
+        let kept: Vec<String> = without_false_positives(all(&host))
+            .into_iter()
+            .map(|e| e.data)
+            .collect();
+        assert_eq!(kept, vec!["www.example.com", "example.com"]);
     }
 
     #[test]

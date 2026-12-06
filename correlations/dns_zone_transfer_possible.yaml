@@ -1,0 +1,26 @@
+id: dns_zone_transfer_possible
+version: 1
+meta:
+  name: DNS zone transfer is possible
+  description: >
+    A name server of the target answered a zone transfer (AXFR)
+    request. A zone transfer hands the whole DNS zone, every host
+    and sub-domain, to anyone who asks.
+
+    Restrict transfers to the secondary name servers that need them.
+  risk: HIGH
+collections:
+  - collect:
+      - method: exact
+        field: module
+        value: dns_posture
+      - method: regex
+        field: data
+        value: .*allows zone transfer.*
+  - collect:
+      - method: exact
+        field: module
+        value: sfp_dnszonexfer
+aggregation:
+  field: source.data
+headline: "DNS zone transfer possible for {source.data}"

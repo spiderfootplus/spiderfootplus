@@ -258,7 +258,82 @@ const MODES = [
   ["all", "Everything", "Every module. Slow, and some modules need API keys."],
   ["custom", "Choose modules", "Pick exactly which modules run."],
 ];
-const draft = { mode: "footprint", picked: null };
+const draft = { mode: "footprint", picked: null, options: {} };
+// An API key is set on the Settings page, never for one scan.
+const perScan = (o) => !/api_key|password/.test(o.key);
+
+// The "Options for this scan" block of the new-scan form: pick a module and
+// one of its options, give a value. Kept in draft.options, sent with the scan.
+async function renderScanOptions() {
+  const box = $("#opt-body");
+  let mods;
+  try {
+    mods = (await modules()).filter((m) => (m.options || []).some(perScan));
+  } catch (e) {
+    mount(box, html`<div class="banner warn">${e.message}</div>`);
+    return;
+  }
+  mount(
+    box,
+    html`<p class="muted">Change a module's setting for this scan only. The configured value stays as it is for other scans.</p>
+      <div class="row opt-row">
+        <select class="input" id="opt-mod" aria-label="Module">${mods.map((m) => html`<option value="${m.name}">${m.name}</option>`)}</select>
+        <select class="input" id="opt-key" aria-label="Option"></select>
+        <input class="input grow" id="opt-val" aria-label="Value" spellcheck="false">
+        <button type="button" class="btn" id="opt-add">Set</button>
+      </div>
+      <div class="muted" id="opt-help"></div>
+      <ul class="opt-list" id="opt-list"></ul>`
+  );
+  const spec = () => {
+    const m = mods.find((x) => x.name === $("#opt-mod").value);
+    return [m, m?.options.find((o) => o.key === $("#opt-key").value)];
+  };
+  const showKey = () => {
+    const [, o] = spec();
+    $("#opt-help").textContent = o ? o.description : "";
+    $("#opt-val").placeholder = o?.default ? "default: " + o.default : "";
+  };
+  const showModule = () => {
+    const [m] = spec();
+    mount($("#opt-key"), (m?.options || []).filter(perScan).map((o) => html`<option value="${o.key}">${o.key}</option>`));
+    showKey();
+  };
+  const list = () => {
+    const rows = Object.entries(draft.options).flatMap(([m, kv]) => Object.entries(kv).map(([k, v]) => [m, k, v]));
+    $("#opt-n").textContent = rows.length ? `(${rows.length})` : "";
+    mount(
+      $("#opt-list"),
+      rows.map(
+        ([m, k, v]) => html`<li><code>${m}.${k}</code> = <code>${v}</code>
+          <button type="button" class="btn sm" data-m="${m}" data-k="${k}" aria-label="Remove ${m}.${k}">Remove</button></li>`
+      )
+    );
+  };
+  $("#opt-mod").addEventListener("change", showModule);
+  $("#opt-key").addEventListener("change", showKey);
+  $("#opt-add").addEventListener("click", () => {
+    const [m, o] = spec();
+    if (!m || !o) return;
+    (draft.options[m.name] ||= {})[o.key] = $("#opt-val").value.trim();
+    $("#opt-val").value = "";
+    list();
+  });
+  $("#opt-val").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    $("#opt-add").click();
+  });
+  $("#opt-list").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-m]");
+    if (!b) return;
+    delete draft.options[b.dataset.m][b.dataset.k];
+    if (!Object.keys(draft.options[b.dataset.m]).length) delete draft.options[b.dataset.m];
+    list();
+  });
+  showModule();
+  list();
+}
 
 async function newScanPage() {
   document.title = "New scan · Spiderfootplus";
@@ -295,6 +370,7 @@ async function newScanPage() {
           )}</div>
         </div>
         <div id="picker-wrap" class="${draft.mode === "custom" ? "" : "hidden"}"></div>
+        <details class="opts" id="opts"><summary>Options for this scan <span id="opt-n"></span></summary><div id="opt-body" class="stack"></div></details>
         <label class="field"><span>Name (optional)</span><input class="input" name="name" placeholder="Quarterly external review"></label>
         <label class="consent"><input type="checkbox" name="consent" required>
           <span>I own this target or have written permission to assess it. Spiderfootplus contacts the systems it finds (DNS, HTTP, TLS, port checks) unless the scan is passive.</span></label>
@@ -326,6 +402,8 @@ async function newScanPage() {
     })
   );
   if (draft.mode === "custom") renderPicker();
+  $("#opts").addEventListener("toggle", (e) => e.target.open && !$("#opt-mod") && renderScanOptions());
+  if (Object.keys(draft.options).length) $("#opts").open = true;
 
   $("#new-scan").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -336,10 +414,12 @@ async function newScanPage() {
       body.modules = [...(draft.picked || [])];
       if (!body.modules.length) return toast("Pick at least one module", "error");
     } else body.use_case = draft.mode;
+    if (Object.keys(draft.options).length) body.options = draft.options;
     const btn = $("#start");
     btn.disabled = true;
     try {
       const r = await api("/scans", { method: "POST", body });
+      draft.options = {};
       await refreshScans();
       poll();
       go("#/scan/" + r.id);

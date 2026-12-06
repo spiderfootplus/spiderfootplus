@@ -84,6 +84,7 @@ pub fn router(state: AppState) -> Router {
         .route("/scans/{id}/summary", get(scan_summary))
         .route("/scans/{id}/logs", get(scan_logs))
         .route("/scans/{id}/correlations", get(scan_correlations))
+        .route("/scans/{id}/false-positives", put(mark_false_positives))
         .route("/scans/{id}/export", get(scan_export))
         .route("/scans/{id}/diff", get(scan_diff))
         .route("/scans/{id}/grade", get(scan_grade))
@@ -481,6 +482,11 @@ struct NewScan {
     modules: Vec<String>,
     /// "passive" | "footprint" | "investigate" | "all"; used when modules is empty.
     use_case: Option<String>,
+    /// Module options for this scan only: `{"port_scan": {"ports": "top100"}}`.
+    /// They take the place of the configured values for this one scan. API
+    /// keys and passwords are not accepted here; they are set with `/keys`.
+    #[serde(default)]
+    options: spiderfootplus_core::scan::ScanOptions,
 }
 
 #[derive(Serialize)]
@@ -557,12 +563,15 @@ async fn create_scan(State(st): State<AppState>, Json(req): Json<NewScan>) -> Re
     };
     match st
         .scanner
-        .start(ScanRequest {
-            name: req.name,
-            target,
-            modules,
-            resolve_deps,
-        })
+        .start_with_options(
+            ScanRequest {
+                name: req.name,
+                target,
+                modules,
+                resolve_deps,
+            },
+            req.options,
+        )
         .await
     {
         Ok(h) => (
@@ -735,6 +744,57 @@ async fn scan_correlations(State(st): State<AppState>, Path(id): Path<Uuid>) -> 
 }
 
 #[derive(Deserialize)]
+struct FalsePositives {
+    /// Ids of events of this scan.
+    events: Vec<Uuid>,
+    /// `false` clears the mark.
+    #[serde(default = "yes")]
+    false_positive: bool,
+}
+fn yes() -> bool {
+    true
+}
+
+/// Mark events as false positives, or clear the mark. The findings of a scan
+/// that has ended are worked out again at once, without the marked events
+/// and what was derived from them; a running scan does that when it ends.
+async fn mark_false_positives(
+    State(st): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<FalsePositives>,
+) -> Response {
+    if let Some(r) = no_scan(&st, id).await {
+        return r;
+    }
+    if req.events.len() > 10_000 {
+        return err(StatusCode::BAD_REQUEST, "at most 10000 events in one call");
+    }
+    let store = &st.scanner.store;
+    let changed = match store
+        .set_false_positive(id, &req.events, req.false_positive)
+        .await
+    {
+        Ok(n) => n,
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    if changed > 0 && st.scanner.handle(id).is_none() {
+        let found = match spiderfootplus_core::correlation::correlate_scan(store, id).await {
+            Ok(f) => f,
+            Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
+        };
+        if let Err(e) = store.replace_correlations(id, &found).await {
+            return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+        }
+    }
+    match store.correlations(id).await {
+        Ok(found) => {
+            Json(serde_json::json!({ "changed": changed, "findings": found.len() })).into_response()
+        }
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
 struct ExportQuery {
     #[serde(default = "default_format")]
     format: String,
@@ -748,10 +808,13 @@ async fn scan_export(
     Path(id): Path<Uuid>,
     Query(q): Query<ExportQuery>,
 ) -> Response {
+    if q.format.eq_ignore_ascii_case("xlsx") {
+        return scan_workbook(&st, id).await;
+    }
     let Some(fmt) = spiderfootplus_core::ExportFormat::parse(&q.format) else {
         return err(
             StatusCode::BAD_REQUEST,
-            "format must be json, csv, gexf or sarif",
+            "format must be json, csv, gexf, sarif or xlsx",
         );
     };
     match st.scanner.store.get_scan(id).await {
@@ -774,6 +837,43 @@ async fn scan_export(
             pieces.recv().await.map(|piece| (piece, pieces))
         }));
     ([(header::CONTENT_TYPE, ct)], body).into_response()
+}
+
+/// The scan as an Excel workbook. A workbook is one compressed file, so
+/// unlike the other formats it is built whole before it is sent.
+async fn scan_workbook(st: &AppState, id: Uuid) -> Response {
+    let store = &st.scanner.store;
+    let scan = match store.get_scan(id).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return err(StatusCode::NOT_FOUND, "no such scan"),
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let built = async {
+        let events = store.all_events(id).await?;
+        let found = store.correlations(id).await?;
+        tokio::task::spawn_blocking(move || {
+            spiderfootplus_core::xlsx::workbook(&scan, &events, &found)
+        })
+        .await?
+    }
+    .await;
+    match built {
+        Ok(bytes) => (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    spiderfootplus_core::xlsx::CONTENT_TYPE.to_string(),
+                ),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"scan-{id}.xlsx\""),
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
+    }
 }
 
 /// Whether this server can push scans to a Spiderfootplus Cloud account

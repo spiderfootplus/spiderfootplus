@@ -259,6 +259,10 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM scan_log WHERE scan_id NOT IN (SELECT id FROM scan);
     DELETE FROM scan_config WHERE scan_id NOT IN (SELECT id FROM scan);
     "#,
+    // 5: an event a person marked as a false positive.
+    r#"
+    ALTER TABLE event ADD COLUMN false_positive INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Which events of a scan a query returns.
@@ -1135,6 +1139,34 @@ impl Store {
             .collect())
     }
 
+    /// Mark events of a scan as false positives, or clear the mark. Returns
+    /// how many events changed. Ids that are not in the scan are ignored.
+    pub async fn set_false_positive(
+        &self,
+        scan_id: Uuid,
+        ids: &[Uuid],
+        value: bool,
+    ) -> anyhow::Result<u64> {
+        let mut tx = self.pool.begin().await?;
+        let mut changed = 0;
+        for chunk in ids.chunks(INSERT_CHUNK) {
+            let sql = format!(
+                "UPDATE event SET false_positive=? WHERE scan_id=? AND type != 'ROOT'                  AND false_positive != ? AND id IN ({})",
+                vec!["?"; chunk.len()].join(",")
+            );
+            let mut q = db::query(sql.as_str())
+                .bind(value as i64)
+                .bind(scan_id.to_string())
+                .bind(value as i64);
+            for id in chunk {
+                q = q.bind(id.to_string());
+            }
+            changed += q.execute_in(&mut tx).await?;
+        }
+        tx.commit().await?;
+        Ok(changed)
+    }
+
     /// One stored event of a scan.
     pub async fn get_event(&self, scan_id: Uuid, id: Uuid) -> anyhow::Result<Option<Event>> {
         // The writer connection: the event may have been stored a moment ago.
@@ -1368,6 +1400,7 @@ impl Store {
                 .unwrap_or_else(|_| Utc::now()),
             hash: r.get("hash"),
             on_target: r.get::<i64, _>("on_target") != 0,
+            false_positive: r.get::<i64, _>("false_positive") != 0,
         })
     }
 }

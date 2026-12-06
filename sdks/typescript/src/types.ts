@@ -48,6 +48,11 @@ export interface NewScan {
   /** Explicit module list; dependencies are not added. */
   modules?: string[];
   use_case?: UseCase;
+  /**
+   * Module options for this scan only: `{ port_scan: { ports: "80,443" } }`.
+   * API keys are not accepted here.
+   */
+  options?: Record<string, Record<string, string>>;
 }
 
 export interface Scan {
@@ -81,6 +86,8 @@ export interface Event {
   generated: string;
   hash: string;
   on_target: boolean;
+  /** Marked by a person as not true of the target; absent when false. */
+  false_positive?: boolean;
 }
 
 export interface Correlation {
