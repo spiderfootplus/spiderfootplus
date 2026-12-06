@@ -19,9 +19,12 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         categories: ["Whois"],
         use_cases: [UseCase::Footprint, UseCase::Investigate, UseCase::Passive],
         flags: [],
-        watched: ["DOMAIN_NAME"],
-        produced: ["DOMAIN_WHOIS", "DOMAIN_REGISTRAR", "EMAILADDR", "HUMAN_NAME", "RAW_RIR_DATA"],
-        options: [("rdap_base", "https://rdap.org", "RDAP service base URL")],
+        watched: ["DOMAIN_NAME", "SIMILARDOMAIN", "CO_HOSTED_SITE_DOMAIN"],
+        produced: ["DOMAIN_WHOIS", "DOMAIN_REGISTRAR", "EMAILADDR", "HUMAN_NAME", "RAW_RIR_DATA", "SIMILARDOMAIN_WHOIS", "CO_HOSTED_SITE_DOMAIN_WHOIS"],
+        options: [
+            ("rdap_base", "https://rdap.org", "RDAP service base URL"),
+            ("max_other_domains", "25", "Most look-alike and co-hosted domains to look up; their registrar and dates are reported, their contacts are not")
+        ],
         source: "RDAP"
     }
 });
@@ -195,6 +198,22 @@ impl Module for Whois {
 
     async fn handle(&self, event: &Event, ctx: &ModuleCtx) -> anyhow::Result<()> {
         let domain = event.data.trim_end_matches('.').to_lowercase();
+        // Someone else's domain: its registration says who is behind a
+        // look-alike, but its contacts are not the target's people.
+        let other = match event.event_type.as_str() {
+            "SIMILARDOMAIN" => Some("SIMILARDOMAIN_WHOIS"),
+            "CO_HOSTED_SITE_DOMAIN" => Some("CO_HOSTED_SITE_DOMAIN_WHOIS"),
+            _ => None,
+        };
+        if other.is_some()
+            && !ctx.first_in_capped(
+                "other",
+                domain.as_str(),
+                ctx.opt_usize("max_other_domains", 25),
+            )
+        {
+            return Ok(());
+        }
         let base = ctx
             .opt("rdap_base")
             .filter(|s| !s.is_empty())
@@ -227,6 +246,10 @@ impl Module for Whois {
         }
         if !p.statuses.is_empty() {
             summary.push_str(&format!("\nStatus: {}", p.statuses.join(", ")));
+        }
+        if let Some(ty) = other {
+            ctx.emit(ty, summary, event).await;
+            return Ok(());
         }
         let whois_ev = ctx.emit("DOMAIN_WHOIS", summary, event).await;
 

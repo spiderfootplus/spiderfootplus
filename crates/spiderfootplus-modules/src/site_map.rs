@@ -22,12 +22,12 @@ pub struct SiteMap;
 static META: Lazy<ModuleMeta> = Lazy::new(|| {
     module_meta! {
         name: "site_map",
-        summary: "Crawl the target's own site: list its pages, forms, sign-in and upload pages, and parameters",
+        summary: "Crawl the target's own site: list its pages, forms, sign-in and upload pages, parameters, documents, and where its scripts come from",
         categories: ["Crawling and Scanning"],
         use_cases: [UseCase::Footprint, UseCase::Investigate],
         flags: ["slow"],
         watched: ["LINKED_URL_INTERNAL"],
-        produced: ["LINKED_URL_INTERNAL", "URL_FORM", "URL_PASSWORD", "URL_UPLOAD", "URL_PARAMETER"],
+        produced: ["LINKED_URL_INTERNAL", "URL_FORM", "URL_PASSWORD", "URL_UPLOAD", "URL_PARAMETER", "INTERESTING_FILE", "URL_JAVASCRIPT", "URL_STATIC", "URL_FLASH", "URL_JAVA_APPLET", "PROVIDER_JAVASCRIPT"],
         options: [
             ("depth", "2", "How many link hops to follow from the site root"),
             ("maxpages", "150", "Stop after fetching this many pages per site"),
@@ -46,6 +46,17 @@ static HREF: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?i)href\s*=\s*["']([^"'\s
 /// extraction) read the live bundles, not just archived copies.
 static SCRIPT_SRC: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?i)<script\b[^>]*?\bsrc\s*=\s*["']([^"'\s>]+)"#).unwrap());
+
+/// Any script on the page, inline or loaded.
+static SCRIPT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)<script\b").unwrap());
+/// A Flash movie embedded in the page.
+static FLASH: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"(?i)(?:<embed\b|<object\b|<param\b)[^>]*\.swf\b|application/x-shockwave-flash"#)
+        .unwrap()
+});
+/// A Java applet embedded in the page.
+static APPLET: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)<applet\b|application/x-java-applet").unwrap());
 
 /// A page carries at least one form.
 static FORM: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)<form\b").unwrap());
@@ -110,6 +121,7 @@ impl Module for SiteMap {
         let placeholder = ctx.opt("placeholder").unwrap_or("FUZZ").to_string();
         let mut seen: HashSet<String> = HashSet::new();
         let mut params_seen: HashSet<String> = HashSet::new();
+        let mut providers: HashSet<String> = HashSet::new();
         let mut queue: VecDeque<(url::Url, usize)> = VecDeque::new();
         seen.insert(page_key(&root));
         queue.push_back((root, 0));
@@ -138,6 +150,30 @@ impl Module for SiteMap {
                 }
             }
 
+            // What kind of page it is. Only pages that are HTML are typed.
+            let is_html = resp
+                .header("content-type")
+                .is_none_or(|c| c.to_ascii_lowercase().contains("html"));
+            if is_html {
+                let scripted = SCRIPT.is_match(body);
+                let ty = if scripted {
+                    "URL_JAVASCRIPT"
+                } else if !FORM.is_match(body) {
+                    "URL_STATIC"
+                } else {
+                    ""
+                };
+                if !ty.is_empty() {
+                    ctx.emit(ty, page.as_str(), event).await;
+                }
+                if FLASH.is_match(body) {
+                    ctx.emit("URL_FLASH", page.as_str(), event).await;
+                }
+                if APPLET.is_match(body) {
+                    ctx.emit("URL_JAVA_APPLET", page.as_str(), event).await;
+                }
+            }
+
             for cap in HREF.captures_iter(body) {
                 // Hrefs in HTML escape `&` as `&amp;`; decode so query
                 // parameters split correctly (not "amp;name").
@@ -159,6 +195,16 @@ impl Module for SiteMap {
                     continue;
                 }
 
+                // A document on the target's site is worth knowing about,
+                // and its properties often name people and software.
+                if crate::file_meta::is_document(next.path()) {
+                    let mut doc = next.clone();
+                    doc.set_fragment(None);
+                    if seen.insert(doc.to_string()) {
+                        ctx.emit("INTERESTING_FILE", doc.to_string(), event).await;
+                    }
+                    continue;
+                }
                 // Assets (css, js, images, …) are linked but are not pages,
                 // and their cache-busting queries are not real input points.
                 if has_skipped_ext(next.path(), &skip) {
@@ -206,7 +252,15 @@ impl Module for SiteMap {
                 let Some(host) = next.host_str() else {
                     continue;
                 };
-                if !ctx.is_on_target_host(host) || !ctx.url_in_scope(next.as_str()) {
+                if !ctx.is_on_target_host(host) {
+                    // Someone else serves code that runs in the target's pages.
+                    let host = host.to_lowercase();
+                    if providers.insert(host.clone()) {
+                        ctx.emit("PROVIDER_JAVASCRIPT", host, event).await;
+                    }
+                    continue;
+                }
+                if !ctx.url_in_scope(next.as_str()) {
                     continue;
                 }
                 let mut u = next.clone();
@@ -265,6 +319,11 @@ mod tests {
 
         let plain = "<p>no form here</p>";
         assert!(!FORM.is_match(plain));
+        assert!(!SCRIPT.is_match(plain));
+        assert!(SCRIPT.is_match("<SCRIPT>x()</script>"));
+        assert!(FLASH.is_match(r#"<embed src="/intro.swf" width="1">"#));
+        assert!(!FLASH.is_match(r#"<a href="/about-swf">x</a>"#));
+        assert!(APPLET.is_match(r#"<applet code="A.class"></applet>"#));
     }
 
     #[test]

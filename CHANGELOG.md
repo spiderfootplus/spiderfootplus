@@ -7,6 +7,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Six native modules. `file_meta` reads the properties of PDF and Office
+  documents on the target's site (author, software and version, dates).
+  `junk_files` looks for backup copies left beside server-side files
+  (`login.php.bak`). `cohost` lists the other sites on the target's
+  addresses. `stopforumspam` reports email and IP addresses listed for
+  spam. `app_store` finds the target's iOS apps. `wikipedia_edits` lists
+  the articles edited from the target's addresses. 84 native modules,
+  producing 132 of the 187 event types.
+- `site_map` reports the documents a site links to, whether each page uses
+  scripts, Flash or Java applets, and the outside hosts its scripts are
+  loaded from. `archive_urls` reports documents the site once served.
+- `ip_anonymity` flags addresses on a public list of open proxies.
+- `whois` reports the registrar and dates of look-alike and co-hosted
+  domains (not their contacts).
 - Scans of a netblock, an ASN, a phone number, a person's name or a bitcoin
   address now find something with the default build. `netblock_hosts` turns
   an ASN into the prefixes it announces and a netblock into its addresses

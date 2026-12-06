@@ -33,3 +33,4 @@ x509-parser.workspace = true
 url.workspace = true
 chrono.workspace = true
 sha2.workspace = true
+flate2.workspace = true

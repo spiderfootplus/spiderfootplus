@@ -84,7 +84,7 @@ raises the number of cases.
 Quick manual checks with the built binary:
 
 ```sh
-spiderfootplus modules            # 78 native modules
+spiderfootplus modules            # 84 native modules
 spiderfootplus rules              # correlation rules
 spiderfootplus templates          # vulnerability templates
 spiderfootplus try crtsh DOMAIN_NAME example.com   # run one module on one input
