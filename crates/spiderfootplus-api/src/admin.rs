@@ -81,7 +81,7 @@ pub(crate) async fn server_info(
             "total": tokens.len(),
             "read_only": tokens.iter().filter(|t| t.read_only).count(),
         },
-        "database": s.cfg.database.display().to_string(),
+        "database": spiderfootplus_core::store::database_label(&s.cfg.database),
         "proxy": s.cfg.proxy.as_deref().map(masked_proxy),
         "modules": metas.len(),
         "keyed_modules": keyed.len(),
@@ -248,7 +248,7 @@ mod tests {
     #[tokio::test]
     async fn server_info_says_who_is_asking() {
         use spiderfootplus_core::{GlobalConfig, ModuleRegistry, Scanner, Store};
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let scanner = Scanner::new(GlobalConfig::default(), store, ModuleRegistry::new());
         let st = AppState::new(
             std::sync::Arc::new(scanner),

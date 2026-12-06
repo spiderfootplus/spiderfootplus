@@ -1575,10 +1575,19 @@ async fn run() -> anyhow::Result<()> {
 
             // 2. Database is writable.
             match Store::open(&cfg.database).await {
-                Ok(_) => ok("database", format!("ready at {}", cfg.database.display())),
+                Ok(_) => ok(
+                    "database",
+                    format!(
+                        "ready at {}",
+                        spiderfootplus_core::store::database_label(&cfg.database)
+                    ),
+                ),
                 Err(e) => note(
                     "database",
-                    format!("cannot open {}: {e}", cfg.database.display()),
+                    format!(
+                        "cannot open {}: {e}",
+                        spiderfootplus_core::store::database_label(&cfg.database)
+                    ),
                 ),
             }
 
@@ -1659,7 +1668,11 @@ async fn run() -> anyhow::Result<()> {
             } else {
                 ""
             };
-            println!("{}{}{db_note}", ui::key("database"), cfg.database.display());
+            println!(
+                "{}{}{db_note}",
+                ui::key("database"),
+                spiderfootplus_core::store::database_label(&cfg.database)
+            );
             println!("{}{}", ui::key("concurrency"), cfg.max_concurrency);
             println!("{}{}", ui::key("queue depth"), cfg.queue_depth);
             println!("{}{}s", ui::key("http timeout"), cfg.http_timeout_secs);
@@ -3239,7 +3252,7 @@ async fn run() -> anyhow::Result<()> {
             }
             let reg = build_registry(&cfg, cli.legacy.as_ref());
             let store = Store::open(&cfg.database).await?;
-            let database = cfg.database.display().to_string();
+            let database = spiderfootplus_core::store::database_label(&cfg.database);
             let scanner = Arc::new(Scanner::new(cfg, store, reg));
             use colored::Colorize;
             let url = format!("http://{}", bind.replace("0.0.0.0", "127.0.0.1"));

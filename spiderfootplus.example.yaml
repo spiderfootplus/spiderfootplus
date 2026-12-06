@@ -8,6 +8,9 @@
 # Where scans are stored. Default: spiderfootplus.db in your data folder, so every
 # folder sees the same scans (`spiderfootplus config` shows the path).
 # database: /path/to/spiderfootplus.db
+# A PostgreSQL server works too. Its URL holds the password, so the
+# SPIDERFOOTPLUS_DATABASE environment variable is the better place for it:
+# database: postgres://user:password@host:5432/name
 max_concurrency: 64       # handlers running at once, across all modules
 module_concurrency: 8     # handlers one module may run at once (1 = one at a time)
 handler_timeout_secs: 1800  # longest one module may work on one event (0 = no limit)

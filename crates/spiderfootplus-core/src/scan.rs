@@ -1357,7 +1357,7 @@ mod tests {
         hosts: usize,
         width: usize,
     ) -> (Scanner, ScanHandle, Duration) {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Fanout(
             meta_for("fanout", "INTERNET_NAME", "INTERNET_NAME"),
@@ -1424,7 +1424,7 @@ mod tests {
     async fn module_state_is_per_scan() {
         // One registry, two scans: the second must not inherit the first's
         // de-duplication state.
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Fanout(
             meta_for("fanout", "INTERNET_NAME", "INTERNET_NAME"),
@@ -1469,7 +1469,7 @@ mod tests {
                 panic!("boom");
             }
         }
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Boom(meta_for(
             "boom",
@@ -1518,7 +1518,7 @@ mod tests {
     }
 
     async fn run_with_a_hanging_module(cfg: GlobalConfig) -> (Store, ScanHandle, ScanStatus) {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Fanout(
             meta_for("fanout", "INTERNET_NAME", "INTERNET_NAME"),
@@ -1620,7 +1620,7 @@ mod tests {
                 Ok(())
             }
         }
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Pages(meta_for(
             "pages",
@@ -1691,7 +1691,7 @@ mod tests {
             Some(&root),
         );
         store.insert_events(&[root, first]).await.unwrap();
-        sqlx::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
+        crate::store::db::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
             .bind((Utc::now() - ago).to_rfc3339())
             .bind(id.to_string())
             .execute(&store.pool)
@@ -1715,7 +1715,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scan_whose_process_died_can_be_resumed() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let id = abandoned_scan(&store, chrono::Duration::minutes(10)).await;
         let scanner = two_module_scanner(&store);
         let h = scanner.resume(id).await.unwrap();
@@ -1733,7 +1733,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scan_running_in_another_process_is_not_resumed() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let id = abandoned_scan(&store, chrono::Duration::seconds(2)).await;
         let scanner = two_module_scanner(&store);
         let err = scanner.resume(id).await.err().expect("must refuse");
@@ -1746,7 +1746,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scan_that_cannot_store_its_events_fails() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Fanout(
             meta_for("fanout", "INTERNET_NAME", "INTERNET_NAME"),
@@ -1795,7 +1795,7 @@ mod tests {
 
     #[tokio::test]
     async fn scan_runs_to_completion_and_dedups() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(FakeResolver));
         reg.register(Arc::new(FakeReverse));
@@ -1832,7 +1832,7 @@ mod tests {
 
     #[tokio::test]
     async fn out_of_scope_events_are_dropped_before_dispatch() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(FakeResolver));
         reg.register(Arc::new(FakeReverse));
@@ -1878,7 +1878,7 @@ mod tests {
 
     #[tokio::test]
     async fn skipping_the_target_fails_before_the_scan() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(FakeResolver));
         let mut cfg = GlobalConfig::default();
@@ -1923,7 +1923,7 @@ mod tests {
                 Ok(())
             }
         }
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let mut reg = ModuleRegistry::new();
         reg.register(Arc::new(Slow));
         let scanner = Scanner::new(GlobalConfig::default(), store, reg);

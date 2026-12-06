@@ -1212,13 +1212,13 @@ mod tests {
     // `spiderfootplus serve`.
     #[tokio::test]
     async fn router_builds() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let scanner = Scanner::new(GlobalConfig::default(), store, ModuleRegistry::new());
         let _ = router(AppState::new(Arc::new(scanner), None, None));
     }
 
     async fn state_with_token() -> AppState {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let scanner = Scanner::new(GlobalConfig::default(), store, ModuleRegistry::new());
         AppState::new(Arc::new(scanner), Some(Arc::new("own-token".into())), None)
     }

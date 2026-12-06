@@ -533,7 +533,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_streamed_export_is_the_rendered_one() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let (mut rec, _) = sample();
         rec.event_count = 0;
         store.create_scan(&rec).await.unwrap();

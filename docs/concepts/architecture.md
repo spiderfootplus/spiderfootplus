@@ -49,7 +49,8 @@ Spiderfootplus is a Rust workspace of small crates:
 - **Storage.** SQLite in WAL mode with one writer connection and a pool of
   read-only ones, so the UI's reads never wait on a scan's writes. Events are
   written in multi-row batches, each scan keeps its event count, and the schema
-  is upgraded in place (`PRAGMA user_version`).
+  is upgraded in place (`PRAGMA user_version`). The same queries run on a
+  PostgreSQL server when the database setting is a `postgres://` URL.
 - **Correlation.** Rules are parsed and compiled once, matched against an index
   of events by type, and run in parallel across cores.
 - **Measured.** Each module's events handled, errors and time spent are kept

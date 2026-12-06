@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Scans can be stored in PostgreSQL instead of a SQLite file: set `database`
+  (or `SPIDERFOOTPLUS_DATABASE`) to a `postgres://user:password@host/name`
+  URL. Every command, the API and the MCP server work the same on both. The
+  password is never printed: `config`, `serve` and error messages show `***`
+  in its place. See "Where scans are stored" in the configuration reference.
 - `scan --max-time 30m` (or `max_scan_secs` in the configuration,
   `SPIDERFOOTPLUS_MAX_TIME` in the environment) stops a scan at a time limit
   and keeps what it found. The scan ends as `ABORTED`, its findings are

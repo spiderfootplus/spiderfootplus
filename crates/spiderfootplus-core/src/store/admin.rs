@@ -1,10 +1,9 @@
 //! What `serve` keeps for its administrators: monitor run history, the
 //! latest data-source health checks, and named API tokens.
 
-use super::Store;
+use super::{db, Store};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 use uuid::Uuid;
 
 /// One run of a monitor, for its history.
@@ -48,11 +47,19 @@ fn parse_time(s: Option<String>) -> Option<DateTime<Utc>> {
 }
 
 impl Store {
+    fn row_address(&self) -> &'static str {
+        if self.pool.is_postgres() {
+            "ctid"
+        } else {
+            "rowid"
+        }
+    }
+
     /// Record one monitor run, keeping the newest runs of that monitor.
     pub async fn add_monitor_run(&self, run: &MonitorRun) -> anyhow::Result<()> {
         let mid = run.monitor_id.to_string();
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
+        db::query(
             "INSERT INTO monitor_run (monitor_id,scan_id,started,ended,status,summary,alerted,error) VALUES (?,?,?,?,?,?,?,?)",
         )
         .bind(&mid)
@@ -63,16 +70,18 @@ impl Store {
         .bind(&run.summary)
         .bind(run.alerted)
         .bind(&run.error)
-        .execute(&mut *tx)
+        .execute_in(&mut tx)
         .await?;
-        sqlx::query(
-            "DELETE FROM monitor_run WHERE monitor_id = ? AND rowid NOT IN \
-             (SELECT rowid FROM monitor_run WHERE monitor_id = ? ORDER BY started DESC LIMIT ?)",
-        )
+        // The row's own address: `rowid` in SQLite, `ctid` in PostgreSQL.
+        let row = self.row_address();
+        db::query(format!(
+            "DELETE FROM monitor_run WHERE monitor_id = ? AND {row} NOT IN \
+             (SELECT {row} FROM monitor_run WHERE monitor_id = ? ORDER BY started DESC LIMIT ?)"
+        ))
         .bind(&mid)
         .bind(&mid)
         .bind(MONITOR_RUNS_KEPT)
-        .execute(&mut *tx)
+        .execute_in(&mut tx)
         .await?;
         tx.commit().await?;
         Ok(())
@@ -84,7 +93,7 @@ impl Store {
         monitor_id: Uuid,
         limit: i64,
     ) -> anyhow::Result<Vec<MonitorRun>> {
-        let rows = sqlx::query(
+        let rows = db::query(
             "SELECT * FROM monitor_run WHERE monitor_id = ? ORDER BY started DESC LIMIT ?",
         )
         .bind(monitor_id.to_string())
@@ -116,16 +125,17 @@ impl Store {
         report: &serde_json::Value,
     ) -> anyhow::Result<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("INSERT INTO health_check (at, report) VALUES (?, ?)")
+        db::query("INSERT INTO health_check (at, report) VALUES (?, ?)")
             .bind(at.to_rfc3339())
             .bind(serde_json::to_string(report)?)
-            .execute(&mut *tx)
+            .execute_in(&mut tx)
             .await?;
-        sqlx::query(
-            "DELETE FROM health_check WHERE rowid NOT IN (SELECT rowid FROM health_check ORDER BY at DESC LIMIT ?)",
-        )
+        let row = self.row_address();
+        db::query(format!(
+            "DELETE FROM health_check WHERE {row} NOT IN (SELECT {row} FROM health_check ORDER BY at DESC LIMIT ?)"
+        ))
         .bind(HEALTH_KEPT)
-        .execute(&mut *tx)
+        .execute_in(&mut tx)
         .await?;
         tx.commit().await?;
         Ok(())
@@ -133,7 +143,7 @@ impl Store {
 
     /// The latest health report and when it was made.
     pub async fn last_health(&self) -> anyhow::Result<Option<(DateTime<Utc>, serde_json::Value)>> {
-        let row = sqlx::query("SELECT at, report FROM health_check ORDER BY at DESC LIMIT 1")
+        let row = db::query("SELECT at, report FROM health_check ORDER BY at DESC LIMIT 1")
             .fetch_optional(&self.read)
             .await?;
         Ok(match row {
@@ -164,7 +174,7 @@ impl Store {
             created: Utc::now(),
             last_used: None,
         };
-        sqlx::query(
+        db::query(
             "INSERT INTO api_token (id,name,hash,prefix,read_only,created) VALUES (?,?,?,?,?,?)",
         )
         .bind(rec.id.to_string())
@@ -179,7 +189,7 @@ impl Store {
     }
 
     pub async fn api_tokens(&self) -> anyhow::Result<Vec<ApiToken>> {
-        let rows = sqlx::query("SELECT * FROM api_token ORDER BY created")
+        let rows = db::query("SELECT * FROM api_token ORDER BY created")
             .fetch_all(&self.read)
             .await?;
         Ok(rows.iter().map(row_to_token).collect())
@@ -188,7 +198,7 @@ impl Store {
     /// The token record a presented token belongs to, if any. Marks it used.
     pub async fn find_api_token(&self, token: &str) -> anyhow::Result<Option<ApiToken>> {
         let hash = token_hash(token);
-        let row = sqlx::query("SELECT * FROM api_token WHERE hash = ?")
+        let row = db::query("SELECT * FROM api_token WHERE hash = ?")
             .bind(&hash)
             .fetch_optional(&self.read)
             .await?;
@@ -199,7 +209,7 @@ impl Store {
             .last_used
             .is_none_or(|t| Utc::now() - t > chrono::Duration::seconds(60));
         if stale {
-            sqlx::query("UPDATE api_token SET last_used = ? WHERE hash = ?")
+            db::query("UPDATE api_token SET last_used = ? WHERE hash = ?")
                 .bind(Utc::now().to_rfc3339())
                 .bind(&hash)
                 .execute(&self.pool)
@@ -209,11 +219,11 @@ impl Store {
     }
 
     pub async fn delete_api_token(&self, id: Uuid) -> anyhow::Result<bool> {
-        let r = sqlx::query("DELETE FROM api_token WHERE id = ?")
+        let r = db::query("DELETE FROM api_token WHERE id = ?")
             .bind(id.to_string())
             .execute(&self.pool)
             .await?;
-        Ok(r.rows_affected() > 0)
+        Ok(r > 0)
     }
 }
 
@@ -225,7 +235,7 @@ fn token_hash(token: &str) -> String {
         .collect()
 }
 
-fn row_to_token(r: &sqlx::sqlite::SqliteRow) -> ApiToken {
+fn row_to_token(r: &db::Row) -> ApiToken {
     ApiToken {
         id: r
             .get::<String, _>("id")
@@ -246,7 +256,7 @@ mod tests {
 
     #[tokio::test]
     async fn tokens_are_kept_as_hashes_and_found_by_value() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let (token, rec) = store.create_api_token("viewer", true).await.unwrap();
         assert!(token.starts_with("sfpt_") && token.len() > 60);
         assert!(token.starts_with(&rec.prefix));
@@ -261,7 +271,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_latest_health_check_is_kept() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         assert!(store.last_health().await.unwrap().is_none());
         let early = Utc::now() - chrono::Duration::hours(1);
         store
@@ -278,7 +288,7 @@ mod tests {
 
     #[tokio::test]
     async fn monitor_runs_are_listed_newest_first_and_go_with_the_monitor() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let m = Monitor::create(MonitorSpec {
             target: Some("example.com".into()),
             every_secs: Some(3600),

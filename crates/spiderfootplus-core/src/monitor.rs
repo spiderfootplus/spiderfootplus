@@ -9,7 +9,6 @@ use crate::store::MonitorRun;
 use crate::{Scanner, Store, Target, UseCase};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -174,7 +173,7 @@ impl Monitor {
 
 // ---- storage ------------------------------------------------------------------
 
-fn row_to_monitor(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<Monitor> {
+fn row_to_monitor(r: &crate::store::db::Row) -> anyhow::Result<Monitor> {
     let ts = |k: &str| -> anyhow::Result<Option<DateTime<Utc>>> {
         let v: Option<String> = r.try_get(k)?;
         Ok(v.and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
@@ -213,7 +212,7 @@ impl Store {
     /// Insert a monitor, or update it in place. Not `INSERT OR REPLACE`: that
     /// deletes the old row first, and the delete cascades to its run history.
     pub async fn save_monitor(&self, m: &Monitor) -> anyhow::Result<()> {
-        sqlx::query(
+        crate::store::db::query(
             "INSERT INTO monitor (id, target, name, use_case, modules, every_secs, webhook, \
              webhook_secret, alert_on, enabled, created, next_run, last_run, last_scan, last_summary, last_error) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
@@ -246,14 +245,14 @@ impl Store {
     }
 
     pub async fn monitors(&self) -> anyhow::Result<Vec<Monitor>> {
-        let rows = sqlx::query("SELECT * FROM monitor ORDER BY created DESC")
+        let rows = crate::store::db::query("SELECT * FROM monitor ORDER BY created DESC")
             .fetch_all(&self.read)
             .await?;
         rows.iter().map(row_to_monitor).collect()
     }
 
     pub async fn monitor(&self, id: Uuid) -> anyhow::Result<Option<Monitor>> {
-        let row = sqlx::query("SELECT * FROM monitor WHERE id = ?")
+        let row = crate::store::db::query("SELECT * FROM monitor WHERE id = ?")
             .bind(id.to_string())
             .fetch_optional(&self.read)
             .await?;
@@ -261,11 +260,11 @@ impl Store {
     }
 
     pub async fn delete_monitor(&self, id: Uuid) -> anyhow::Result<bool> {
-        let r = sqlx::query("DELETE FROM monitor WHERE id = ?")
+        let r = crate::store::db::query("DELETE FROM monitor WHERE id = ?")
             .bind(id.to_string())
             .execute(&self.pool)
             .await?;
-        Ok(r.rows_affected() > 0)
+        Ok(r > 0)
     }
 }
 
@@ -462,7 +461,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_round_trip_hides_the_secret() {
-        let store = Store::open_memory().await.unwrap();
+        let store = Store::open_for_tests().await.unwrap();
         let m = Monitor::create(MonitorSpec {
             target: Some("example.com".into()),
             every_secs: Some(3600),
