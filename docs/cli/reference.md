@@ -818,6 +818,24 @@ spiderfootplus scan example.com -p dossier          # account_hunt runs in inves
 spiderfootplus scan example.com -m email_harvest,account_hunt
 ```
 
+**`port_scan` — connect scan, or SYN scan on Linux.** By default each port is tried
+with an ordinary connection, which needs no privileges and works everywhere. On Linux,
+`method=syn` sends the first packet of the handshake itself and reads the answer
+(SYN-ACK: open; RST: closed) without ever completing a connection, then connects only to
+the ports it found open to read their banners (`banner=false` skips that). A large range
+(`ports=full`) is much cheaper this way. It needs root or the `CAP_NET_RAW` capability,
+and like the connect scan it does not go through `--proxy` (`--strict` leaves the module
+out). Where a SYN scan cannot run, the connect scan is used and the log says so:
+
+```sh
+sudo spiderfootplus scan example.com -m dns_resolve,port_scan --set port_scan.method=syn
+# or, once, instead of sudo:
+sudo setcap cap_net_raw+ep "$(command -v spiderfootplus)"
+```
+
+`rate` (2000 by default) limits packets per second, `timeout_ms` is how long to wait for
+answers, and `retries` sends again to ports that stayed silent.
+
 **`service_fingerprint` — product/version from open-port banners.** `port_scan` already
 grabs a raw banner from each open TCP port; this reads that banner (nothing new is sent
 to the target) and names the product and version behind it — OpenSSH, vsftpd, Exim,

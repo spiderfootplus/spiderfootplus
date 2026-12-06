@@ -73,9 +73,9 @@ In this order:
 
 ## Later
 
-- SYN port scanning (needs raw sockets and privileges; connect scanning
-  stays the default).
-- PostgreSQL as an optional backend, and multi-user access with roles.
+- SYN port scanning on Windows and macOS (it works on Linux; connect
+  scanning stays the default).
+- Multi-user access with roles.
 - A Rust client crate alongside the Python and TypeScript SDKs.
 
 ## Not planned

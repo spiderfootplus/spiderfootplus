@@ -132,6 +132,53 @@ async fn port_scan_finds_open_port_and_banner() {
     assert_eq!(banner.source_id, Some(open[0].id));
 }
 
+/// With `method=syn` the open port is found by a SYN scan where one can run
+/// (Linux, as root: CI runs this under sudo) and by the connect scan
+/// everywhere else. Either way the result is the same.
+#[tokio::test]
+async fn port_scan_with_method_syn_scan_finds_the_same_port() {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            let _ = s.write_all(b"220 fake-smtp ready\r\n").await;
+        }
+    });
+    let ports = format!("{port},1");
+    for banner in ["true", "false"] {
+        let (c, mut rx) = ctx(
+            "port_scan",
+            &[
+                ("method", "syn"),
+                ("ports", &ports),
+                ("timeout_ms", "500"),
+                ("banner", banner),
+            ],
+        )
+        .await;
+        let scan = c.scan_id;
+        let root = Event::root(scan, "127.0.0.1");
+        let ev = Event::new(scan, "IP_ADDRESS", "127.0.0.1", "test", Some(&root));
+        spiderfootplus_modules::port_scan::PortScan
+            .handle(&ev, &c)
+            .await
+            .unwrap();
+        let out = drain(&mut rx).await;
+        let open: Vec<_> = out
+            .iter()
+            .filter(|e| e.event_type == "TCP_PORT_OPEN")
+            .map(|e| e.data.clone())
+            .collect();
+        assert_eq!(open, vec![format!("127.0.0.1:{port}")], "{out:?}");
+        let banners = out
+            .iter()
+            .filter(|e| e.event_type == "TCP_PORT_OPEN_BANNER")
+            .count();
+        assert_eq!(banners, usize::from(banner == "true"), "{out:?}");
+    }
+}
+
 #[test]
 fn registry_has_metadata_for_every_module() {
     let reg = spiderfootplus_modules::registry();

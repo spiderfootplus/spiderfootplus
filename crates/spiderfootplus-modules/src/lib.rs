@@ -61,6 +61,7 @@ pub mod service_fingerprint;
 pub mod shodan;
 pub mod site_map;
 pub mod sourcemap_scan;
+mod syn;
 pub mod takeover_check;
 pub mod tech_detect;
 pub mod templates;

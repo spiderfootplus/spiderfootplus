@@ -68,6 +68,10 @@ smoke-tests both macOS targets. CI also runs:
 - **postgres**: `cargo test --workspace --locked` again with
   `SPIDERFOOTPLUS_TEST_POSTGRES` set to a PostgreSQL service, so the tests
   that use `Store::open_for_tests()` run on PostgreSQL too.
+- **syn scan (root)**: the tests of `spiderfootplus-modules` whose name
+  has `syn::` or `syn_scan`, run under `sudo`, including the ignored one
+  that SYN-scans the runner itself. A SYN scan needs a raw socket and runs
+  on Linux only, so this job is the only place the packets are really sent.
 - **cargo-deny** (`deny.toml`): advisories, licences, bans, sources. It
   passes. The upstream advisories that cannot be fixed on Rust 1.89 are
   listed in `deny.toml`, each with the reason it does not apply; remove an
