@@ -57,6 +57,8 @@ class Fake(BaseHTTPRequestHandler):
         if p == "/api/scans/s1/events":
             off, lim = int(q.get("offset", 0)), int(q.get("limit", 500))
             return self._send(200, EVENTS[off : off + lim])
+        if p == "/api/scans/s1/false-positives" and method == "PUT":
+            return self._send(200, {"changed": len(body["events"]), "findings": 0})
         if p == "/api/scans/s1/export":
             return self._send(200, b"id,type\n", "text/csv")
         if p == "/api/keys/shodan" and method == "DELETE":
@@ -149,6 +151,18 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(Fake.seen[-1][2], {})
         self.c.scans(limit=50, offset=100)
         self.assertEqual(Fake.seen[-1][2], {"limit": "50", "offset": "100"})
+
+    def test_marks_false_positives(self):
+        self.assertEqual(self.c.mark_false_positives("s1", ["e1", "e2"])["changed"], 2)
+        self.assertEqual(Fake.seen[-1][3], {"events": ["e1", "e2"], "false_positive": True})
+        self.c.mark_false_positives("s1", ["e1"], false_positive=False)
+        self.assertIs(Fake.seen[-1][3]["false_positive"], False)
+
+    def test_scan_options_are_sent_only_when_given(self):
+        self.c.start_scan("example.com")
+        self.assertNotIn("options", Fake.seen[-1][3])
+        self.c.start_scan("example.com", options={"port_scan": {"ports": "80"}})
+        self.assertEqual(Fake.seen[-1][3]["options"], {"port_scan": {"ports": "80"}})
 
     def test_export_returns_bytes(self):
         self.assertEqual(self.c.export("s1", "csv"), b"id,type\n")

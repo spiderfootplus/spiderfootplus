@@ -16,7 +16,7 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
 - Bounded memory: waiting events past a limit are kept on disk.
 - SQLite storage with paged reads, streamed exports, `prune` and scheduled
   retention.
-- 187 event types and 47 correlation rules that grade findings with their
+- 187 event types and 49 correlation rules that grade findings with their
   evidence.
 - Target types: domain, IPv4, IPv6, netblock, ASN, email, phone, name,
   username, bitcoin address.
@@ -24,7 +24,7 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
   data.
 
 **Collection**
-- 65 native modules: DNS (records, brute force, posture, passive DNS, PTR),
+- 78 native modules: DNS (records, brute force, posture, passive DNS, PTR),
   certificate transparency, HTTP probing and crawling, technology and WAF
   detection with versions and end-of-life checks, CVE lookup with KEV and
   EPSS, TLS, mail security, cloud buckets and ranges, takeover checks,
@@ -38,7 +38,11 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
   matchers, raw requests and chained requests, and an importer for public
   template sets that refuses what the engine cannot run or what does more
   than observe.
-- 205 legacy Python modules through the bridge (`--features legacy`).
+- Every target type starts a scan that finds something with the default
+  build: a netblock or ASN is expanded into its hosts, a phone number, a
+  name and a bitcoin address each have a module that starts from them.
+- 209 legacy Python modules through the bridge (`--features legacy`), and a
+  Docker image tagged `legacy` that has them loaded.
 
 **Interfaces**
 - CLI with reports (HTML, PDF, Markdown), diff, dossier, `watch` for
@@ -46,7 +50,9 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
 - REST API with bearer tokens (named, read-only or full), an OpenAPI
   document and a live event stream.
 - Web UI: live scans, grade, findings with evidence, event table,
-  relationship graph, changes since the last scan, monitors, settings.
+  relationship graph, changes since the last scan, monitors, settings,
+  module options for one scan, and marking an event as a false positive.
+- Exports: JSON, CSV, GEXF, SARIF and an Excel workbook.
 - MCP server for AI agents.
 - Python and TypeScript SDKs.
 - `summarize`: an executive brief written by Claude with your own key.
@@ -62,7 +68,7 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
 In this order:
 
 1. **More native ports of keyed sources.** Ten are native now. Censys,
-   BinaryEdge, IPinfo, GreyNoise (full API), Intelligence X, DNSDumpster,
+   IPinfo, GreyNoise (full API), Intelligence X, DNSDumpster,
    BuiltWith and the rest still run through the Python bridge. Each port
    removes the Python dependency for the people who use that source.
 2. **Benchmark results on more targets.** The comparison in
@@ -70,6 +76,10 @@ In this order:
    still reports one target.
 3. **More of the public template format.** Other protocols (DNS, TLS, TCP),
    `json` extractors and templates that report on extraction alone.
+4. **The event types no native module produces yet.** 116 of the 187 are
+   produced natively. The rest need the Python bridge today: document
+   metadata, junk and historic files, defacement checks, UDP services,
+   co-hosted sites, proxy flags, job titles and paste sites.
 
 ## Later
 

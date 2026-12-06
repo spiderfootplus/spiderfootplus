@@ -18,6 +18,7 @@ fn ev(id: u128, ty: &str, data: &str, module: &str, src: Option<u128>) -> Event 
         generated: chrono::Utc::now(),
         hash: String::new(),
         on_target: true,
+        false_positive: false,
     }
 }
 

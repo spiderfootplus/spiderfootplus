@@ -298,6 +298,19 @@ export class Client {
   correlations(id: string): Promise<Correlation[]> {
     return this.call("GET", `/api/scans/${q(id)}/correlations`);
   }
+  /**
+   * Mark events (by id) as false positives, or clear the mark with `false`.
+   * The findings of a scan that has ended are worked out again without them.
+   */
+  markFalsePositives(
+    id: string,
+    events: string[],
+    falsePositive = true,
+  ): Promise<{ changed: number; findings: number }> {
+    return this.call("PUT", `/api/scans/${q(id)}/false-positives`, {
+      body: { events, false_positive: falsePositive },
+    });
+  }
   /** Posture grade (A-F) and score. */
   grade(id: string): Promise<Grade> {
     return this.call("GET", `/api/scans/${q(id)}/grade`);
@@ -310,7 +323,7 @@ export class Client {
   diff(id: string, against?: string): Promise<Diff> {
     return this.call("GET", `/api/scans/${q(id)}/diff`, { query: { against } });
   }
-  /** Every event of the scan as a file: json, csv or gexf. */
+  /** Every event of the scan as a file: json, csv, gexf, sarif or xlsx. */
   async export(id: string, format = "json"): Promise<Uint8Array> {
     const res = await this.open("GET", `/api/scans/${q(id)}/export`, { query: { format }, accept: "*/*" });
     return new Uint8Array(await res.arrayBuffer());

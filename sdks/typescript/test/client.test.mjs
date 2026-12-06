@@ -44,6 +44,9 @@ before(async () => {
       const lim = Number(u.searchParams.get("limit") ?? 500);
       return send(res, 200, EVENTS.slice(off, off + lim));
     }
+    if (p === "/api/scans/s1/false-positives" && req.method === "PUT") {
+      return send(res, 200, { changed: JSON.parse(raw).events.length, findings: 0 });
+    }
     if (p === "/api/scans/s1/export") return send(res, 200, "id,type\n", "text/csv");
     if (p === "/api/keys/shodan" && req.method === "DELETE") return send(res, 204);
     if (p === "/api/scans/s1/stream") {
@@ -130,6 +133,18 @@ test("scans pages only when asked", async () => {
   assert.deepEqual(seen.at(-1).query, {});
   await client().scans({ limit: 50, offset: 100 });
   assert.deepEqual(seen.at(-1).query, { limit: "50", offset: "100" });
+});
+
+test("marks false positives", async () => {
+  assert.equal((await client().markFalsePositives("s1", ["e1", "e2"])).changed, 2);
+  assert.deepEqual(seen.at(-1).body, { events: ["e1", "e2"], false_positive: true });
+  await client().markFalsePositives("s1", ["e1"], false);
+  assert.equal(seen.at(-1).body.false_positive, false);
+});
+
+test("scan options go in the request", async () => {
+  await client().startScan({ target: "example.com", options: { port_scan: { ports: "80" } } });
+  assert.deepEqual(seen.at(-1).body.options, { port_scan: { ports: "80" } });
 });
 
 test("export returns bytes", async () => {

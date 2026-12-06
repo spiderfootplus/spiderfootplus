@@ -6,6 +6,54 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Scans of a netblock, an ASN, a phone number, a person's name or a bitcoin
+  address now find something with the default build. `netblock_hosts` turns
+  an ASN into the prefixes it announces and a netblock into its addresses
+  (all of a small block; the ones with a reverse-DNS name in a larger one),
+  `phone_info` gives a number's country (and carrier and line type with your
+  numverify key), `name_pivot` finds accounts carrying the name and the
+  handles it would use, and `crypto_address` reports a bitcoin or ethereum
+  balance.
+- Ten more native modules: `content_extract` (phone numbers, company names,
+  cryptocurrency addresses, IBANs, masked card numbers, internal addresses
+  and error messages in the target's pages), `dns_srv`, `ip_anonymity` (Tor
+  exit nodes, VPN ranges), `ip_blocklists` (four public blocklists and five
+  DNS blocklists), `email_check` (disposable and undeliverable addresses,
+  PGP keys), `duckduckgo`, `darkweb_search` (mentions in the Ahmia index of
+  Tor sites; the pages themselves are not fetched), `gleif` (legal entity
+  identifier and registered address of a company) and `similar_crossref`
+  (a look-alike domain whose page names the target). 78 native modules,
+  producing 116 of the 187 event types (was 88).
+- `account_hunt` checks a username against the WhatsMyName list of several
+  hundred sites, downloaded at run time, as well as its built-in ones
+  (`account_hunt.max_sites`, `account_hunt.skip_categories`).
+- Two correlation rules: `dns_zone_transfer_possible` and
+  `strong_similardomain_crossref`. 49 rules.
+- A Docker image with the legacy Python modules loaded:
+  `ghcr.io/spiderfootplus/spiderfootplus:legacy`.
+- Four legacy modules whose services still work are back: `sfp_dnsdb`,
+  `sfp_abusix`, `sfp_reversewhois` and `sfp_h1nobbdde`. 209 legacy modules.
+- An event can be marked as a false positive, in the event's panel in the
+  web UI or with `PUT /api/scans/{id}/false-positives`. The event is kept,
+  and the findings and the grade are worked out again without it and without
+  everything that was found from it.
+- `POST /api/scans` takes `options`, module settings for that scan only, and
+  the web UI's new-scan form has "Options for this scan". An API key is not
+  accepted there. Resuming the scan uses the same options.
+- Excel export: `spiderfootplus export <scan> -o xlsx --out scan.xlsx`,
+  `?format=xlsx` in the API and an Excel button in the web UI. The workbook
+  has a summary, the findings and the events.
+- Both SDKs: `mark_false_positives` / `markFalsePositives`, and `options`
+  when starting a scan.
+
+### Changed
+- A scan is refused when none of its modules can start from the target (a
+  phone number given to DNS modules only, say) instead of running and
+  reporting grade A with nothing found.
+- The `event` table has a new `false_positive` column; an existing database
+  is updated when it is first opened.
+
 ## [0.11.0] - 2026-12-06
 
 ### Added

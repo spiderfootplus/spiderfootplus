@@ -49,6 +49,13 @@ docker run --rm -v "$PWD:/data" ghcr.io/spiderfootplus/spiderfootplus scan examp
 
 The scan database and reports are written to the mounted folder.
 
+The `legacy` tag adds Python and the [legacy modules](../guides/legacy-modules.md),
+already loaded:
+
+```sh
+docker run --rm -v "$PWD:/data" ghcr.io/spiderfootplus/spiderfootplus:legacy modules
+```
+
 ## From source
 
 You need Rust 1.89 or newer ([rustup.rs](https://rustup.rs)).

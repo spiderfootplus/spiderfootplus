@@ -116,6 +116,16 @@ pub fn builtins() -> Vec<Profile> {
                 "asn_map",
                 "cloud_ranges",
                 "passive_dns",
+                "dns_srv",
+                "duckduckgo",
+                "ip_anonymity",
+                "ip_blocklists",
+                "email_check",
+                // What a target that is not a host name starts from.
+                "netblock_hosts",
+                "phone_info",
+                "name_pivot",
+                "crypto_address",
                 // Third-party sources; all but urlscan skip themselves without your key.
                 "urlscan",
                 "shodan",
@@ -326,13 +336,31 @@ mod tests {
     }
 
     /// Every module in an explicit built-in profile must be fed by something
-    /// in the same profile (or by the domain target itself); otherwise it
-    /// would sit idle and the scan would quietly miss it.
+    /// in the same profile, or by the target itself: a profile is used with
+    /// any kind of target, and a module such as `phone_info` exists to start
+    /// from a phone-number target. Otherwise the module would sit idle and
+    /// the scan would quietly miss it.
     #[test]
     fn builtin_module_inputs_are_produced_within_the_profile() {
         let reg = spiderfootplus_modules::registry();
         for p in builtins().into_iter().filter(|p| !p.modules.is_empty()) {
-            let mut available: Vec<String> = vec!["INTERNET_NAME".into()];
+            use spiderfootplus_core::TargetKind as K;
+            let mut available: Vec<String> = [
+                K::Domain,
+                K::Ip,
+                K::Ipv6,
+                K::Netblock,
+                K::Netblockv6,
+                K::Asn,
+                K::Email,
+                K::Phone,
+                K::HumanName,
+                K::Username,
+                K::Bitcoin,
+            ]
+            .iter()
+            .map(|k| k.event_type().to_string())
+            .collect();
             for m in &p.modules {
                 available.extend(reg.get(m).unwrap().meta().produced.iter().cloned());
             }

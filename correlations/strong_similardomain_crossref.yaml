@@ -1,0 +1,30 @@
+id: strong_similardomain_crossref
+version: 1
+meta:
+  name: Look-alike domain that refers to the target
+  description: >
+    A registered domain whose name resembles the target's serves a
+    page that names the target's domain. A look-alike that points at
+    the real site is either the same owner's (a defensive
+    registration, a regional site) or an imitation of it, such as a
+    phishing copy.
+
+    Check who registered it. If it is yours, include it in scope; if
+    it is not, consider a takedown.
+  risk: LOW
+collections:
+  - collect:
+      - method: exact
+        field: module
+        value:
+          - similar_crossref
+          - sfp_crossref
+      - method: exact
+        field: type
+        value: AFFILIATE_INTERNET_NAME
+      - method: exact
+        field: source.type
+        value: SIMILARDOMAIN
+aggregation:
+  field: data
+headline: "Look-alike domain refers to the target: {data}"

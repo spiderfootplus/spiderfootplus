@@ -39,12 +39,14 @@ and the same contract.
 | **Attack-surface pivots** | origin-server discovery behind a CDN, favicon-hash reverse pivot through scan databases (Shodan/FOFA, your key), GraphQL engine fingerprinting, cloud-bucket & cloud-range checks |
 | **Intelligence** | threat/reputation feeds, breach & infostealer exposure (counts & sources, never plaintext credentials), people/username/org pivots across 187 entity & relationship types |
 | **Your keys, more depth** | native modules for Shodan, VirusTotal, SecurityTrails, AlienVault OTX, AbuseIPDB, Hunter, ProjectDiscovery Chaos, LeakIX and FullHunt use your own API key and skip themselves without one; urlscan.io needs none |
-| **Correlation** | 47 built-in rules flag what matters (expired/mismatched certs, open buckets, exposed admin panels, stale hosts, cross-source malicious hits) and produce a graded report |
+| **Correlation** | 49 built-in rules flag what matters (expired/mismatched certs, open buckets, exposed admin panels, stale hosts, cross-source malicious hits) and produce a graded report |
 | **OPSEC** | `--proxy` / `--tor` to route traffic, `--strict` to drop modules that would leak your IP past a proxy, and a per-scan exposure summary |
 | **Legacy runtime** | an optional, feature-gated Python bridge runs community modules unchanged while they are ported to Rust |
 
-65 native Rust modules today. The default build needs nothing but the binary —
-no API key is required to get a first useful result.
+78 native Rust modules today. The default build needs nothing but the binary —
+no API key is required to get a first useful result, whatever the target is:
+a domain, an address, a netblock, an ASN, an email, a phone number, a
+person's name, a username or a bitcoin address.
 
 ## Install
 
@@ -84,6 +86,9 @@ cargo install --locked spiderfootplus
 ```sh
 docker run --rm -v "$PWD:/data" ghcr.io/spiderfootplus/spiderfootplus scan example.com
 ```
+
+The `:legacy` tag is the same image with Python and the 209 legacy modules
+loaded (`ghcr.io/spiderfootplus/spiderfootplus:legacy`).
 
 **From source**:
 

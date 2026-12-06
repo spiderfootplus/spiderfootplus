@@ -32,3 +32,4 @@ tokio-rustls.workspace = true
 x509-parser.workspace = true
 url.workspace = true
 chrono.workspace = true
+sha2.workspace = true

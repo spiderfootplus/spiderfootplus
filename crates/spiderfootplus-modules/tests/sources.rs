@@ -922,3 +922,401 @@ async fn discover() {
         );
     }
 }
+
+// ---- targets that are not a host name, and the wider-coverage sources ---------
+//
+// These answers are short enough to keep inline; each is the shape the live
+// service returned when the module was written.
+
+fn inline(needle: &'static str, body: &str) -> Route {
+    Route {
+        needle,
+        status: 200,
+        body: body.to_string(),
+        content_type: "application/json",
+    }
+}
+
+#[tokio::test]
+async fn an_as_target_becomes_its_prefixes_and_their_addresses() {
+    let (base, seen) = serve(vec![inline(
+        "announced-prefixes",
+        r#"{"data":{"prefixes":[{"prefix":"192.0.2.0/30"},{"prefix":"2001:db8::/32"}]}}"#,
+    )])
+    .await;
+    let (res, ev) = run(
+        "netblock_hosts",
+        "AS64496",
+        "BGP_AS_OWNER",
+        "64496",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(t["NETBLOCK_OWNER"], vec!["192.0.2.0/30"]);
+    assert_eq!(t["NETBLOCKV6_OWNER"], vec!["2001:db8::/32"]);
+    assert_eq!(t["IP_ADDRESS"], vec!["192.0.2.1", "192.0.2.2"]);
+    assert!(seen.lock().unwrap()[0].contains("resource=AS64496"));
+}
+
+#[tokio::test]
+async fn an_as_or_netblock_that_is_not_the_target_is_left_alone() {
+    let (base, seen) = serve(vec![]).await;
+    // A CDN's AS met during a domain scan.
+    let (res, ev) = run(
+        "netblock_hosts",
+        "example.com",
+        "BGP_AS_OWNER",
+        "AS13335 CLOUDFLARENET",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    assert!(ev.is_empty());
+    // Another AS than the one being scanned.
+    let (res, ev) = run(
+        "netblock_hosts",
+        "AS64496",
+        "BGP_AS_OWNER",
+        "AS13335 CLOUDFLARENET",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    assert!(ev.is_empty());
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_small_netblock_target_is_listed_and_a_huge_one_refused() {
+    let (res, ev) = run(
+        "netblock_hosts",
+        "198.51.100.0/29",
+        "NETBLOCK_OWNER",
+        "198.51.100.0/29",
+        &[],
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(by_type(&ev)["IP_ADDRESS"].len(), 6);
+    let (res, ev) = run(
+        "netblock_hosts",
+        "10.0.0.0/8",
+        "NETBLOCK_OWNER",
+        "10.0.0.0/8",
+        &[],
+    )
+    .await;
+    assert!(res.unwrap_err().to_string().contains("max_sweep"));
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn crypto_address_reports_balances() {
+    let (base, _) = serve(vec![
+        inline(
+            "/balance?active=1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+            r#"{"1BoatSLRHtKNngkdXEeobR76b53LETtpyT":{"final_balance":150000000,"n_tx":3,"total_received":289968105}}"#,
+        ),
+        inline(
+            "/api/v2/addresses/0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe",
+            r#"{"coin_balance":"1500000000000000000","hash":"0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe"}"#,
+        ),
+    ])
+    .await;
+    let o = [("btc_base", base.as_str()), ("eth_base", base.as_str())];
+    let btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT";
+    let (res, ev) = run("crypto_address", btc, "BITCOIN_ADDRESS", btc, &o).await;
+    res.unwrap();
+    assert_eq!(
+        by_type(&ev)["BITCOIN_BALANCE"],
+        vec!["1.5 BTC (received 2.89968105 BTC in 3 transactions)"]
+    );
+    let (res, ev) = run(
+        "crypto_address",
+        btc,
+        "ETHEREUM_ADDRESS",
+        "0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe",
+        &o,
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(by_type(&ev)["ETHEREUM_BALANCE"], vec!["1.5 ETH"]);
+}
+
+#[tokio::test]
+async fn crypto_address_outage_is_an_error() {
+    let (base, _) = serve(vec![status("/balance", 503)]).await;
+    let btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT";
+    let (res, ev) = run(
+        "crypto_address",
+        btc,
+        "BITCOIN_ADDRESS",
+        btc,
+        &[("btc_base", &base), ("retries", "0")],
+    )
+    .await;
+    assert!(res.is_err());
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn phone_info_names_the_country_offline_and_the_carrier_with_a_key() {
+    let (res, ev) = run(
+        "phone_info",
+        "+442071838750",
+        "PHONE_NUMBER",
+        "+442071838750",
+        &[],
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(types(&ev), vec!["COUNTRY_NAME"]);
+
+    let (base, seen) = serve(vec![inline(
+        "/api/validate",
+        r#"{"valid":true,"number":"442071838750","country_name":"United Kingdom","location":"London","carrier":"Example Telecom","line_type":"landline"}"#,
+    )])
+    .await;
+    let (res, ev) = run(
+        "phone_info",
+        "+442071838750",
+        "PHONE_NUMBER",
+        "+442071838750",
+        &[("api_base", &base), ("api_key", "sekret-key-123")],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(t["PROVIDER_TELCO"], vec!["Example Telecom"]);
+    assert_eq!(t["PHONE_NUMBER_TYPE"], vec!["landline"]);
+    assert_eq!(t["GEOINFO"], vec!["London, United Kingdom"]);
+    assert!(seen.lock().unwrap()[0].contains("number=442071838750"));
+}
+
+#[tokio::test]
+async fn phone_info_refused_key_is_an_error_without_the_key() {
+    let (base, _) = serve(vec![inline(
+        "/api/validate",
+        r#"{"success":false,"error":{"code":101,"type":"invalid_access_key","info":"You have not supplied a valid API Access Key sekret-key-123."}}"#,
+    )])
+    .await;
+    let (res, _) = run(
+        "phone_info",
+        "+442071838750",
+        "PHONE_NUMBER",
+        "+442071838750",
+        &[("api_base", &base), ("api_key", "sekret-key-123")],
+    )
+    .await;
+    let e = res.unwrap_err().to_string();
+    assert!(e.contains("numverify"), "{e}");
+    assert!(!e.contains("sekret-key-123"), "{e}");
+}
+
+#[tokio::test]
+async fn name_pivot_reports_only_accounts_whose_profile_carries_the_name() {
+    let (base, _) = serve(vec![
+        inline(
+            "/search/users",
+            r#"{"items":[{"login":"jdoe","html_url":"https://github.com/jdoe"},{"login":"other","html_url":"https://github.com/other"}]}"#,
+        ),
+        inline("/users/jdoe", r#"{"login":"jdoe","name":"Jane Doe"}"#),
+        inline("/users/other", r#"{"login":"other","name":"Jane D."}"#),
+    ])
+    .await;
+    let (res, ev) = run(
+        "name_pivot",
+        "name:Jane Doe",
+        "HUMAN_NAME",
+        "Jane Doe",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(t["SIMILAR_ACCOUNT_EXTERNAL"].len(), 1, "{t:?}");
+    assert!(t["SIMILAR_ACCOUNT_EXTERNAL"][0].contains("github.com/jdoe"));
+    assert!(t["USERNAME"].contains(&"jdoe"));
+
+    // A name met during a scan of something else is not expanded.
+    let (res, ev) = run(
+        "name_pivot",
+        "example.com",
+        "HUMAN_NAME",
+        "Jane Doe",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn duckduckgo_describes_the_owner_of_the_domain_only() {
+    let body = r#"{"AbstractText":"Example Corp is a company.","OfficialDomain":"example.com",
+        "RelatedTopics":[{"FirstURL":"https://duckduckgo.com/c/Companies","Text":"Companies"}]}"#;
+    let (base, _) = serve(vec![inline("format=json", body)]).await;
+    let (res, ev) = run(
+        "duckduckgo",
+        "example.com",
+        "DOMAIN_NAME",
+        "example.com",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(
+        t["DESCRIPTION_ABSTRACT"],
+        vec!["Example Corp is a company."]
+    );
+    assert_eq!(t["DESCRIPTION_CATEGORY"], vec!["Companies"]);
+    // The same answer for a domain it does not name as official: nothing.
+    let (res, ev) = run(
+        "duckduckgo",
+        "example.org",
+        "DOMAIN_NAME",
+        "example.org",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    assert!(ev.is_empty());
+}
+
+#[tokio::test]
+async fn gleif_reports_the_entity_with_that_exact_name() {
+    let body = r#"{"data":[{"id":"5493007DY18BGNLDWU14","attributes":{"entity":{
+        "legalName":{"name":"EXAMPLE WIDGETS LTD"},
+        "headquartersAddress":{"addressLines":["1 High Street"],"city":"London","country":"GB","postalCode":"N1 1AA"}}}},
+        {"id":"OTHER","attributes":{"entity":{"legalName":{"name":"Example Widgets Holdings Ltd"}}}}]}"#;
+    let (base, _) = serve(vec![inline("/api/v1/lei-records", body)]).await;
+    let (res, ev) = run(
+        "gleif",
+        "example.com",
+        "COMPANY_NAME",
+        "Example Widgets Ltd",
+        &[("api_base", &base)],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(t["LEI"], vec!["5493007DY18BGNLDWU14 (EXAMPLE WIDGETS LTD)"]);
+    assert_eq!(
+        t["PHYSICAL_ADDRESS"],
+        vec!["1 High Street, London, N1 1AA, GB"]
+    );
+}
+
+#[tokio::test]
+async fn darkweb_search_uses_the_form_token_and_reports_hidden_services() {
+    let home = r#"<form action="/search/"><input type="search" name="q">
+        <input type="hidden" name="ab12cd" value="ef34"></form>"#;
+    let results = r#"<li class="result"><h4><a
+        href="/search/redirect?search_term=x&redirect_url=http://abcdefghijklmnop.onion/dump">
+        Customer dump</a></h4><p>accounts from example.com</p><cite>abcdefghijklmnop.onion</cite></li>"#;
+    let (base, seen) = serve(vec![
+        Route {
+            needle: "/search/",
+            status: 200,
+            body: results.to_string(),
+            content_type: "text/html",
+        },
+        Route {
+            needle: "/",
+            status: 200,
+            body: home.to_string(),
+            content_type: "text/html",
+        },
+    ])
+    .await;
+    let (res, ev) = run(
+        "darkweb_search",
+        "example.com",
+        "DOMAIN_NAME",
+        "example.com",
+        &[("base", &base)],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert_eq!(
+        t["DARKNET_MENTION_URL"],
+        vec!["http://abcdefghijklmnop.onion/dump"]
+    );
+    assert!(
+        t["DARKNET_MENTION_CONTENT"][0].starts_with("Customer dump — accounts from example.com")
+    );
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter()
+            .any(|r| r.contains("ab12cd=ef34") && r.contains("q=%22example.com%22")),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn darkweb_search_says_when_the_form_changed() {
+    let (base, _) = serve(vec![Route {
+        needle: "/",
+        status: 200,
+        body: "<html>maintenance</html>".to_string(),
+        content_type: "text/html",
+    }])
+    .await;
+    let (res, _) = run(
+        "darkweb_search",
+        "example.com",
+        "DOMAIN_NAME",
+        "example.com",
+        &[("base", &base)],
+    )
+    .await;
+    assert!(res.unwrap_err().to_string().contains("form"));
+}
+
+#[tokio::test]
+async fn ip_anonymity_flags_tor_exits_and_vpn_ranges() {
+    let (base, _) = serve(vec![
+        Route {
+            needle: "/tor",
+            status: 200,
+            body: "198.51.100.7\n".to_string(),
+            content_type: "text/plain",
+        },
+        Route {
+            needle: "/vpn",
+            status: 200,
+            body: "203.0.113.0/24\n".to_string(),
+            content_type: "text/plain",
+        },
+    ])
+    .await;
+    let (tor, vpn) = (format!("{base}/tor"), format!("{base}/vpn"));
+    let o = [("tor_list", tor.as_str()), ("vpn_list", vpn.as_str())];
+    let (res, ev) = run(
+        "ip_anonymity",
+        "198.51.100.7",
+        "IP_ADDRESS",
+        "198.51.100.7",
+        &o,
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(types(&ev), vec!["TOR_EXIT_NODE"]);
+    let (res, ev) = run(
+        "ip_anonymity",
+        "203.0.113.9",
+        "IP_ADDRESS",
+        "203.0.113.9",
+        &o,
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(types(&ev), vec!["VPN_HOST"]);
+    let (res, ev) = run("ip_anonymity", "192.0.2.1", "IP_ADDRESS", "192.0.2.1", &o).await;
+    res.unwrap();
+    assert!(ev.is_empty());
+}

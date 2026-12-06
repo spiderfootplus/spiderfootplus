@@ -220,6 +220,12 @@ pub struct ScanRequest {
     pub resolve_deps: bool,
 }
 
+/// Option overrides for one scan, per module.
+pub type ScanOptions = std::collections::BTreeMap<String, crate::config::ModuleOptions>;
+
+/// Prefix of the `scan_config` rows that hold a scan's option overrides.
+const OVERRIDE: &str = "override:";
+
 impl Scanner {
     pub fn new(cfg: GlobalConfig, store: Store, registry: ModuleRegistry) -> Self {
         Self {
@@ -280,6 +286,49 @@ impl Scanner {
     }
 
     pub async fn start(&self, req: ScanRequest) -> anyhow::Result<ScanHandle> {
+        self.start_with_options(req, ScanOptions::new()).await
+    }
+
+    /// Check option overrides for a scan: each module must exist and have
+    /// the option. An API key is refused here: keys belong in the key store,
+    /// not in a scan request that is kept with the scan.
+    pub fn check_options(&self, options: &ScanOptions) -> anyhow::Result<()> {
+        for (module, kv) in options {
+            let Some(m) = self.registry.get(module) else {
+                anyhow::bail!("unknown module {module:?} in options");
+            };
+            let defaults = m.meta().default_options();
+            for k in kv.keys() {
+                if k.contains("api_key") || k.contains("password") {
+                    anyhow::bail!(
+                        "{module}.{k} cannot be set for one scan; store the key with `spiderfootplus keys set {module}` or on the Settings page"
+                    );
+                }
+                if !defaults.contains_key(k) {
+                    let valid: Vec<&str> = defaults.keys().map(String::as_str).collect();
+                    anyhow::bail!(
+                        "module {module} has no option {k:?} (options: {})",
+                        if valid.is_empty() {
+                            "none".to_string()
+                        } else {
+                            valid.join(", ")
+                        }
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Start a scan whose modules run with `options` on top of the
+    /// configuration: `{ "port_scan": { "ports": "80,443" } }`. The overrides
+    /// are kept with the scan, so resuming it uses them again.
+    pub async fn start_with_options(
+        &self,
+        req: ScanRequest,
+        options: ScanOptions,
+    ) -> anyhow::Result<ScanHandle> {
+        self.check_options(&options)?;
         let scan_id = Uuid::new_v4();
         let target = Arc::new(req.target);
         let root_type = target.event_type();
@@ -294,6 +343,17 @@ impl Scanner {
         let modules = self.registry.select(&module_names);
         if modules.is_empty() {
             anyhow::bail!("no modules selected");
+        }
+        // A scan nothing can start from would finish at once, empty, and
+        // read as a clean result.
+        if !modules
+            .iter()
+            .any(|m| m.meta().watched.iter().any(|w| w == root_type || w == "*"))
+        {
+            anyhow::bail!(
+                "none of the selected modules works on a {} target ({root_type}); `spiderfootplus modules` lists what each module watches",
+                target.kind.name()
+            );
         }
         let scope = self.cfg.scope.compile(&target.value)?;
         let name = req.name.unwrap_or_else(|| target.value.clone());
@@ -311,7 +371,12 @@ impl Scanner {
                 event_count: 0,
             })
             .await?;
-        Ok(self.launch(scan_id, target, modules, scope, false))
+        for (module, kv) in &options {
+            self.store
+                .save_config(scan_id, &format!("{OVERRIDE}{module}"), kv)
+                .await?;
+        }
+        Ok(self.launch(scan_id, target, modules, scope, options, false))
     }
 
     /// Continue a scan that was stopped (aborted, failed or paused). Its
@@ -352,7 +417,17 @@ impl Scanner {
             anyhow::bail!("none of the scan's modules are available");
         }
         let scope = self.cfg.scope.compile(&target.value)?;
-        Ok(self.launch(scan_id, target, modules, scope, true))
+        let mut options = ScanOptions::new();
+        for m in &rec.modules {
+            let kv = self
+                .store
+                .scan_config(scan_id, &format!("{OVERRIDE}{m}"))
+                .await?;
+            if !kv.is_empty() {
+                options.insert(m.clone(), kv);
+            }
+        }
+        Ok(self.launch(scan_id, target, modules, scope, options, true))
     }
 
     /// Start the scan task for a scan record that already exists.
@@ -362,8 +437,17 @@ impl Scanner {
         target: Arc<Target>,
         modules: Vec<DynModule>,
         scope: crate::scope::ScopeRules,
+        options: ScanOptions,
         resume: bool,
     ) -> ScanHandle {
+        let mut cfg = self.scan_cfg();
+        if !options.is_empty() {
+            let mut own = (*cfg).clone();
+            for (module, kv) in options {
+                own.modules.entry(module).or_default().extend(kv);
+            }
+            cfg = Arc::new(own);
+        }
         let cancel = CancellationToken::new();
         let (pause_tx, pause_rx) = watch::channel(false);
         let (status_tx, status_rx) = watch::channel(ScanStatus::Created);
@@ -383,7 +467,7 @@ impl Scanner {
         };
         let run = Run {
             scan_id,
-            cfg: self.scan_cfg(),
+            cfg,
             store: self.store.clone(),
             target,
             modules,
@@ -1942,5 +2026,138 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status, ScanStatus::Aborted);
+    }
+
+    /// Emits the value of its `greeting` option.
+    struct Echo;
+    #[async_trait]
+    impl Module for Echo {
+        fn meta(&self) -> &ModuleMeta {
+            static META: once_cell::sync::Lazy<ModuleMeta> =
+                once_cell::sync::Lazy::new(|| ModuleMeta {
+                    name: "echo".into(),
+                    summary: "test".into(),
+                    categories: vec![],
+                    use_cases: vec![],
+                    flags: vec![],
+                    watched: vec!["INTERNET_NAME".into()],
+                    produced: vec!["RAW_RIR_DATA".into()],
+                    options: vec![
+                        crate::module::OptionSpec {
+                            key: "greeting".into(),
+                            default: "default".into(),
+                            description: "test".into(),
+                        },
+                        crate::module::OptionSpec {
+                            key: "api_key".into(),
+                            default: String::new(),
+                            description: "test".into(),
+                        },
+                    ],
+                    source: None,
+                });
+            &META
+        }
+        async fn handle(&self, event: &Event, ctx: &ModuleCtx) -> anyhow::Result<()> {
+            ctx.emit("RAW_RIR_DATA", ctx.opt("greeting").unwrap_or(""), event)
+                .await;
+            Ok(())
+        }
+    }
+
+    fn echo_request() -> ScanRequest {
+        ScanRequest {
+            name: None,
+            target: Target::parse("example.com").unwrap(),
+            modules: vec!["echo".into()],
+            resolve_deps: false,
+        }
+    }
+
+    fn one(module: &str, key: &str, value: &str) -> ScanOptions {
+        let mut kv = crate::config::ModuleOptions::new();
+        kv.insert(key.into(), value.into());
+        let mut o = ScanOptions::new();
+        o.insert(module.into(), kv);
+        o
+    }
+
+    #[tokio::test]
+    async fn a_scan_runs_with_its_own_options_and_other_scans_do_not() {
+        let store = Store::open_for_tests().await.unwrap();
+        let mut reg = ModuleRegistry::new();
+        reg.register(Arc::new(Echo));
+        let scanner = Scanner::new(GlobalConfig::default(), store.clone(), reg);
+        let data = |id| {
+            let store = store.clone();
+            async move {
+                store
+                    .events(id, Some("RAW_RIR_DATA"), 10, 0)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|e| e.data)
+                    .collect::<Vec<_>>()
+            }
+        };
+        let h = scanner
+            .start_with_options(echo_request(), one("echo", "greeting", "hello"))
+            .await
+            .unwrap();
+        h.wait().await;
+        assert_eq!(data(h.id).await, vec!["hello"]);
+        let plain = scanner.start(echo_request()).await.unwrap();
+        plain.wait().await;
+        assert_eq!(data(plain.id).await, vec!["default"]);
+        // Kept with the scan, for resume and for the record.
+        let saved = store.scan_config(h.id, "override:echo").await.unwrap();
+        assert_eq!(saved.get("greeting").map(String::as_str), Some("hello"));
+    }
+
+    #[tokio::test]
+    async fn bad_scan_options_are_refused_before_the_scan() {
+        let store = Store::open_for_tests().await.unwrap();
+        let mut reg = ModuleRegistry::new();
+        reg.register(Arc::new(Echo));
+        let scanner = Scanner::new(GlobalConfig::default(), store.clone(), reg);
+        for (o, want) in [
+            (one("nope", "greeting", "x"), "unknown module"),
+            (one("echo", "greting", "x"), "has no option"),
+            (
+                one("echo", "api_key", "secret"),
+                "cannot be set for one scan",
+            ),
+        ] {
+            let e = scanner
+                .start_with_options(echo_request(), o)
+                .await
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(e.contains(want), "{e}");
+            assert!(!e.contains("secret"), "{e}");
+        }
+        assert!(store.list_scans().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_scan_nothing_can_start_from_is_refused() {
+        let store = Store::open_for_tests().await.unwrap();
+        let mut reg = ModuleRegistry::new();
+        reg.register(Arc::new(FakeResolver));
+        let scanner = Scanner::new(GlobalConfig::default(), store.clone(), reg);
+        let e = scanner
+            .start(ScanRequest {
+                name: None,
+                target: Target::parse("+442071838750").unwrap(),
+                modules: vec!["fake_resolve".into()],
+                resolve_deps: false,
+            })
+            .await
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(e.contains("works on a phone target"), "{e}");
+        assert!(store.list_scans().await.unwrap().is_empty());
     }
 }

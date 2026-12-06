@@ -115,7 +115,7 @@ no browser is found, the HTML is written instead so you can Print → Save as PD
 spiderfootplus delete <scan-id> [-y]           # -y skips the prompt
 spiderfootplus prune --older-than 90d --dry-run   # list what would go
 spiderfootplus prune --older-than 90d [-y]     # delete old scans, shrink the database
-spiderfootplus export <scan-id> -o json|csv|gexf|sarif [--out file]
+spiderfootplus export <scan-id> -o json|csv|gexf|sarif|xlsx [--out file]
 spiderfootplus correlate <scan-id>             # re-run correlation rules
 ```
 
@@ -129,7 +129,9 @@ database, not with `--server`; a server prunes on a schedule with
 [`retention_days`](../reference/configuration.md#settings).
 
 `export` writes the scan as it reads it, so a scan with millions of events
-exports in constant memory.
+exports in constant memory. `-o xlsx` is the exception: an Excel workbook
+(a summary, the findings and the events, each on a sheet) is built whole,
+needs `--out`, and holds the first million events of a larger scan.
 
 ## try
 

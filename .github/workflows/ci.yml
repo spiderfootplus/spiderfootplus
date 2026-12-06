@@ -132,6 +132,21 @@ jobs:
       - run: python -I modules/tests/test_bridge.py modules
       - run: cargo test -p spiderfootplus-python --features legacy --locked
 
+  # The image the release publishes as `:legacy`: it must build, and the
+  # legacy modules must load inside it.
+  legacy-image:
+    name: legacy image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -f Dockerfile.legacy -t spiderfootplus:legacy .
+      - run: docker run --rm spiderfootplus:legacy --version
+      - run: |
+          n=$(docker run --rm spiderfootplus:legacy modules | grep -c '\[py')
+          echo "$n legacy modules loaded"
+          test "$n" -ge 150
+      - run: docker run --rm spiderfootplus:legacy try sfp_email TARGET_WEB_CONTENT "a@example.com" --target example.com
+
   ui:
     name: web ui
     runs-on: ubuntu-24.04

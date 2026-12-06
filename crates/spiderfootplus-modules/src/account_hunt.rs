@@ -8,17 +8,23 @@
 //! this does not watch), so `info@`/`support@` never generate junk lookups. Detection is
 //! deliberately conservative — a hit needs an HTTP 200 whose final URL still carries the
 //! username, which rejects the "missing user redirects to home" and soft-404 cases. The
-//! platform list is hand-maintained from public profile-URL patterns (facts, not any
-//! third-party dataset). Because it fans out to many external sites, it runs only in the
-//! heavier investigate profiles, never in a standard footprint. It never touches the
-//! target itself.
+//! built-in platform list is hand-maintained from public profile-URL patterns.
+//!
+//! Beyond those, the module reads the community-maintained WhatsMyName list at run time
+//! (several hundred sites; fetched, never bundled, since it has its own licence). Each of
+//! its entries says what an existing and a missing profile look like, and a hit needs
+//! both to agree: the "exists" status and text present, the "missing" text absent.
+//!
+//! Because it fans out to many external sites, it runs only in the heavier investigate
+//! profiles, never in a standard footprint. It never touches the target itself.
 
 use crate::module_meta;
 use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use tokio::sync::OnceCell;
 
 /// An improbable handle used to probe each site's "missing user" response, so detection
 /// calibrates itself per site instead of assuming a fixed 404 behavior.
@@ -142,8 +148,92 @@ pub fn hit_with_control(
     }
 }
 
+/// One site of the WhatsMyName list that can be checked with a plain GET.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedSite {
+    pub name: String,
+    /// URL to fetch, with `{account}` for the username.
+    pub check: String,
+    /// URL to show a person, when it differs from the one fetched.
+    pub pretty: Option<String>,
+    pub exists_status: u16,
+    pub exists_text: String,
+    pub missing_text: String,
+    /// Characters the site drops from a handle.
+    pub strip: String,
+}
+
+impl ListedSite {
+    fn url(&self, template: &str, username: &str) -> String {
+        let u: String = username
+            .chars()
+            .filter(|c| !self.strip.contains(*c))
+            .collect();
+        template.replace("{account}", &u)
+    }
+
+    /// True when a response is this site's "the profile exists" page.
+    pub fn is_hit(&self, status: u16, body: &str) -> bool {
+        status == self.exists_status
+            && !self.exists_text.is_empty()
+            && body.contains(&self.exists_text)
+            && (self.missing_text.is_empty() || !body.contains(&self.missing_text))
+    }
+}
+
+/// The checkable sites of a WhatsMyName list. Left out: sites that need a
+/// POST or special headers, sites behind bot protection (they answer the same
+/// to everything), entries marked invalid, sites in a skipped category, and
+/// sites the built-in list already covers.
+pub fn parse_site_list(body: &str, skip_categories: &[String]) -> Vec<ListedSite> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let builtin: Vec<String> = SITES.iter().map(|(n, _)| n.to_lowercase()).collect();
+    let text = |s: &serde_json::Value, k: &str| {
+        s.get(k)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    };
+    v.get("sites")
+        .and_then(serde_json::Value::as_array)
+        .map(|sites| {
+            sites
+                .iter()
+                .filter_map(|s| {
+                    let name = text(s, "name")?;
+                    let check = text(s, "uri_check")?;
+                    let cat = text(s, "cat").unwrap_or_default().to_lowercase();
+                    if s.get("post_body").is_some()
+                        || s.get("headers").is_some()
+                        || s.get("protection").is_some()
+                        || s.get("valid").and_then(serde_json::Value::as_bool) == Some(false)
+                        || !check.starts_with("https://")
+                        || !check.contains("{account}")
+                        || skip_categories.contains(&cat)
+                        || builtin.contains(&name.to_lowercase())
+                    {
+                        return None;
+                    }
+                    Some(ListedSite {
+                        name,
+                        check,
+                        pretty: text(s, "uri_pretty"),
+                        exists_status: u16::try_from(s.get("e_code")?.as_u64()?).ok()?,
+                        exists_text: text(s, "e_string")?,
+                        missing_text: text(s, "m_string").unwrap_or_default(),
+                        strip: text(s, "strip_bad_char").unwrap_or_default(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[derive(Default)]
 pub struct AccountHunt {
+    /// The fetched site list: public data, the same for every scan.
+    listed: Arc<OnceCell<Vec<ListedSite>>>,
     /// Per-site control status (site label → status for a nonexistent user; None = the
     /// probe failed). Cached across usernames so each site is calibrated once per scan.
     controls: Mutex<HashMap<String, Option<u16>>>,
@@ -160,8 +250,12 @@ static META: once_cell::sync::Lazy<ModuleMeta> = once_cell::sync::Lazy::new(|| {
         produced: ["USERNAME", "ACCOUNT_EXTERNAL_OWNED", "SOCIAL_MEDIA"],
         options: [
             ("max_lookups", "10", "Stop after this many usernames"),
-            ("concurrency", "10", "Parallel site checks per username")
-        ]
+            ("concurrency", "10", "Parallel site checks per username"),
+            ("site_list", "https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json", "WhatsMyName-format site list fetched at run time, checked in addition to the built-in sites (empty to use only the built-in ones)"),
+            ("max_sites", "700", "Most sites of the fetched list to check per username"),
+            ("skip_categories", "xx NSFW xx,dating", "Categories of the fetched list to leave out, comma-separated")
+        ],
+        source: "The checked sites; site list from WhatsMyName"
     }
 });
 
@@ -176,6 +270,59 @@ impl AccountHunt {
         let v = ctx.http.get(&url).await.ok().map(|r| r.status);
         self.controls.lock().unwrap().insert(name.to_string(), v);
         v
+    }
+
+    /// Hits among the sites of the fetched list.
+    async fn hunt_listed(
+        &self,
+        username: &str,
+        ctx: &ModuleCtx,
+        conc: usize,
+    ) -> Vec<(String, String)> {
+        let sites = self
+            .listed
+            .get_or_init(|| async {
+                let Some(url) = ctx
+                    .opt("site_list")
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
+                else {
+                    return Vec::new();
+                };
+                let skip: Vec<String> = ctx
+                    .opt("skip_categories")
+                    .unwrap_or("")
+                    .split(',')
+                    .map(|c| c.trim().to_lowercase())
+                    .filter(|c| !c.is_empty())
+                    .collect();
+                match ctx.http.get(url).await {
+                    Ok(r) if r.status == 200 => parse_site_list(&r.body, &skip),
+                    _ => Vec::new(),
+                }
+            })
+            .await;
+        let max = ctx.opt_usize("max_sites", 700);
+        // Owned sites, so each check borrows nothing across the stream.
+        let sites: Vec<ListedSite> = sites.iter().take(max).cloned().collect();
+        stream::iter(sites)
+            .map(|site| {
+                let uname = username.to_string();
+                async move {
+                    if ctx.is_cancelled() {
+                        return None;
+                    }
+                    let r = ctx.http.get(&site.url(&site.check, &uname)).await.ok()?;
+                    site.is_hit(r.status, &r.body).then(|| {
+                        let link = site.url(site.pretty.as_deref().unwrap_or(&site.check), &uname);
+                        (site.name.clone(), link)
+                    })
+                }
+            })
+            .buffer_unordered(conc)
+            .filter_map(|r| async move { r })
+            .collect()
+            .await
     }
 
     async fn hunt(&self, username: &str, event: &Event, ctx: &ModuleCtx) {
@@ -212,6 +359,8 @@ impl AccountHunt {
             .collect()
             .await;
 
+        let mut hits = hits;
+        hits.extend(self.hunt_listed(username, ctx, conc).await);
         for (name, link) in hits {
             ctx.emit(
                 "ACCOUNT_EXTERNAL_OWNED",
@@ -260,6 +409,31 @@ impl Module for AccountHunt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_site_list_and_judges_answers() {
+        let body = r#"{"sites":[
+          {"name":"Example Forum","uri_check":"https://forum.example/u/{account}","uri_pretty":"https://forum.example/@{account}",
+           "e_code":200,"e_string":"Member since","m_string":"No such member","m_code":404,"cat":"social","strip_bad_char":"."},
+          {"name":"Posts","uri_check":"https://p.example/{account}","post_body":"x","e_code":200,"e_string":"a","m_string":"b","m_code":404,"cat":"social"},
+          {"name":"Guarded","uri_check":"https://g.example/{account}","protection":["cloudflare"],"e_code":200,"e_string":"a","m_string":"b","m_code":404,"cat":"social"},
+          {"name":"Adult","uri_check":"https://a.example/{account}","e_code":200,"e_string":"a","m_string":"b","m_code":404,"cat":"xx NSFW xx"},
+          {"name":"GitHub","uri_check":"https://github.com/{account}","e_code":200,"e_string":"a","m_string":"b","m_code":404,"cat":"coding"},
+          {"name":"Plain","uri_check":"http://plain.example/{account}","e_code":200,"e_string":"a","m_string":"b","m_code":404,"cat":"social"}]}"#;
+        let sites = parse_site_list(body, &["xx nsfw xx".to_string()]);
+        assert_eq!(sites.len(), 1, "{sites:?}");
+        let s = &sites[0];
+        assert_eq!(
+            s.url(&s.check, "jane.doe"),
+            "https://forum.example/u/janedoe"
+        );
+        assert!(s.is_hit(200, "<p>Member since 2019</p>"));
+        // The "missing" text wins, and so does the wrong status.
+        assert!(!s.is_hit(200, "Member since … No such member"));
+        assert!(!s.is_hit(404, "Member since 2019"));
+        assert!(!s.is_hit(200, "Welcome"));
+        assert!(parse_site_list("not json", &[]).is_empty());
+    }
 
     #[test]
     fn derives_username_from_personal_email() {

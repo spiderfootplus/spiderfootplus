@@ -59,6 +59,10 @@ components:
         name: { type: string }
         modules: { type: array, items: { type: string }, description: "explicit module list; dependencies are not added" }
         use_case: { type: string, enum: [passive, footprint, investigate, all], default: footprint }
+        options:
+          type: object
+          description: 'Module options for this scan only, e.g. {"port_scan": {"ports": "80,443"}}. They take the place of the configured values, are kept with the scan and apply again when it is resumed. An unknown module or option is refused, and so is an API key or password (use /api/keys).'
+          additionalProperties: { type: object, additionalProperties: { type: string } }
     ScanStatus:
       type: string
       enum: [CREATED, RUNNING, PAUSED, STOPPING, FINISHED, ABORTED, FAILED]
@@ -90,6 +94,7 @@ components:
         generated: { type: string, format: date-time }
         hash: { type: string }
         on_target: { type: boolean }
+        false_positive: { type: boolean, description: "Marked by a person as not true of the target; left out when false" }
     Correlation:
       type: object
       properties:
@@ -496,6 +501,24 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Correlation" } } } } }
         "404": { description: No such scan }
+  /api/scans/{id}/false-positives:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    put:
+      summary: Mark events as false positives, or clear the mark. The findings of a scan that has ended are worked out again without the marked events and everything derived from them
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events: { type: array, maxItems: 10000, items: { type: string, format: uuid }, description: "Event ids of this scan; ids of no event, and the target itself, are ignored" }
+                false_positive: { type: boolean, default: true, description: "false clears the mark" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { changed: { type: integer, description: Events whose mark changed }, findings: { type: integer, description: Findings the scan has now } } } } } }
+        "400": { description: Too many events in one call }
+        "404": { description: No such scan }
   /api/scans/{id}/grade:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     get:
@@ -531,9 +554,9 @@ paths:
   /api/scans/{id}/export:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      - { name: format, in: query, required: false, schema: { type: string, enum: [json, csv, gexf, sarif], default: json } }
+      - { name: format, in: query, required: false, schema: { type: string, enum: [json, csv, gexf, sarif, xlsx], default: json } }
     get:
-      summary: Export every event of the scan
+      summary: Export every event of the scan. xlsx is an Excel workbook with a summary, the findings and the events
       responses:
         "200": { description: The export file }
         "400": { description: Unknown format }

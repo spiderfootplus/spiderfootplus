@@ -1621,3 +1621,36 @@ button.link:focus-visible {
     gap: 0;
   }
 }
+
+/* Options for one scan, on the new-scan form */
+.opts > summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.opts[open] > summary {
+  margin-bottom: 8px;
+}
+.opt-row {
+  flex-wrap: wrap;
+}
+.opt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.opt-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+/* An event marked as a false positive */
+tr.fp td.data {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.tag.fp {
+  margin-right: 4px;
+}

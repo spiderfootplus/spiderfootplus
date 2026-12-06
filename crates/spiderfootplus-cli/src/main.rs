@@ -2704,13 +2704,25 @@ async fn run() -> anyhow::Result<()> {
             output,
             out,
         } => {
-            let fmt = spiderfootplus_core::ExportFormat::parse(&output).with_context(|| {
-                format!("unknown format {output}; use json, csv, gexf or sarif")
-            })?;
             let scans = Scans::open(&cfg, cli.server.as_deref(), cli.token.clone()).await?;
             let scan_id = scans.get(&scan_id).await?;
             let store = scans.store;
-            write_export(&store, scan_id, fmt, out.as_deref()).await?;
+            if output.eq_ignore_ascii_case("xlsx") {
+                let path = out
+                    .as_deref()
+                    .context("a workbook is a binary file: give it a path with --out scan.xlsx")?;
+                let scan = store.get_scan(scan_id).await?.context("no such scan")?;
+                let events = store.all_events(scan_id).await?;
+                let found = store.correlations(scan_id).await?;
+                let bytes = spiderfootplus_core::xlsx::workbook(&scan, &events, &found)?;
+                std::fs::write(path, bytes)
+                    .with_context(|| format!("creating {}", path.display()))?;
+            } else {
+                let fmt = spiderfootplus_core::ExportFormat::parse(&output).with_context(|| {
+                    format!("unknown format {output}; use json, csv, gexf, sarif or xlsx")
+                })?;
+                write_export(&store, scan_id, fmt, out.as_deref()).await?;
+            }
             if let Some(path) = out {
                 eprintln!("wrote {}", path.display());
             }

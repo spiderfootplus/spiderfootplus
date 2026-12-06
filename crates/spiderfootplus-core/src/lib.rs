@@ -29,6 +29,7 @@ pub mod scope;
 pub mod store;
 pub mod target;
 pub mod types;
+pub mod xlsx;
 pub mod yaml;
 
 pub use config::{GlobalConfig, ModuleOptions};

@@ -1,0 +1,45 @@
+# Spiderfootplus CLI image with the legacy Python modules.
+#
+#   docker run --rm -v "$PWD:/data" ghcr.io/<owner>/spiderfootplus:legacy scan example.com
+#
+# The same image as `Dockerfile`, plus a Python runtime, the bridge and the
+# bundled `sfp_*` modules with their dependencies, so the legacy data sources
+# work without building from source. `spiderfootplus modules` marks them [py].
+#
+# The build and the runtime stage are the same Debian release on purpose: the
+# binary links the Python it was built against.
+
+FROM rust:1-bookworm AS build
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+RUN cargo build --release --locked -p spiderfootplus --features legacy
+
+FROM debian:bookworm-slim
+# Unpinned on purpose: these must track Debian's security updates.
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates python3 python3-pip libpython3.11 \
+ && rm -rf /var/lib/apt/lists/*
+COPY modules/requirements.txt /tmp/requirements.txt
+# The image has one Python and one purpose, so its packages go in the system
+# site-packages, where the embedded interpreter looks.
+RUN pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
+COPY --from=build /src/target/release/spiderfootplus /usr/local/bin/spiderfootplus
+# The bridge shim is looked up next to the modules folder.
+COPY modules/legacy /opt/spiderfootplus/modules/legacy
+COPY modules/shim /opt/spiderfootplus/modules/shim
+RUN useradd --create-home --uid 10001 spider
+USER 10001
+WORKDIR /data
+# Keep the scan database in the volume rather than the home folder.
+ENV SPIDERFOOTPLUS_DATA_DIR=/data \
+    SPIDERFOOTPLUS_LEGACY_MODULES=/opt/spiderfootplus/modules/legacy \
+    PYTHONDONTWRITEBYTECODE=1
+VOLUME ["/data"]
+ENTRYPOINT ["spiderfootplus"]
+CMD ["--help"]

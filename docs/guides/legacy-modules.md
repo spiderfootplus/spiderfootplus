@@ -15,6 +15,15 @@ at all.
 
 ## Enabling them
 
+The quickest way is the Docker image tagged `legacy`, which has Python, the
+modules and their dependencies in it and loads them without any option:
+
+```sh
+docker run --rm -v "$PWD:/data" ghcr.io/spiderfootplus/spiderfootplus:legacy scan example.com -m sfp_abusech
+```
+
+The release binaries are built without the bridge, so outside Docker:
+
 1. Build (or install) with the `legacy` feature:
 
    ```sh

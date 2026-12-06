@@ -30,6 +30,10 @@ pub struct Event {
     /// attribute of it (vs. something only linked to it). Matches
     /// the legacy source semantics loosely.
     pub on_target: bool,
+    /// Marked by a person as not true of the target. The event stays in the
+    /// scan; findings are worked out without it and what was derived from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub false_positive: bool,
 }
 
 impl Event {
@@ -71,6 +75,7 @@ impl Event {
             generated: Utc::now(),
             hash,
             on_target: source.map(|s| s.on_target).unwrap_or(true),
+            false_positive: false,
         }
     }
 
