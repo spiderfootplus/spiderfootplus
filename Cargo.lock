@@ -2487,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "spiderfootplus"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2516,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "spiderfootplus-api"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2534,7 +2534,7 @@ dependencies = [
 
 [[package]]
 name = "spiderfootplus-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2566,7 +2566,7 @@ dependencies = [
 
 [[package]]
 name = "spiderfootplus-modules"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "addr",
  "anyhow",
@@ -2597,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "spiderfootplus-python"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2612,7 +2612,7 @@ dependencies = [
 
 [[package]]
 name = "spiderfootplus-templates"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "async-trait",
