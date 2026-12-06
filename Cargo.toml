@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/spiderfootplus/spiderfootplus"
@@ -20,11 +20,11 @@ rust-version = "1.89"
 [workspace.dependencies]
 # The workspace's own crates. Their version must equal workspace.package.version
 # (crates.io needs it); bump them together.
-spiderfootplus-core = { path = "crates/spiderfootplus-core", version = "=0.11.0" }
-spiderfootplus-modules = { path = "crates/spiderfootplus-modules", version = "=0.11.0" }
-spiderfootplus-templates = { path = "crates/spiderfootplus-templates", version = "=0.11.0" }
-spiderfootplus-api = { path = "crates/spiderfootplus-api", version = "=0.11.0" }
-spiderfootplus-python = { path = "crates/spiderfootplus-python", version = "=0.11.0" }
+spiderfootplus-core = { path = "crates/spiderfootplus-core", version = "=0.12.0" }
+spiderfootplus-modules = { path = "crates/spiderfootplus-modules", version = "=0.12.0" }
+spiderfootplus-templates = { path = "crates/spiderfootplus-templates", version = "=0.12.0" }
+spiderfootplus-api = { path = "crates/spiderfootplus-api", version = "=0.12.0" }
+spiderfootplus-python = { path = "crates/spiderfootplus-python", version = "=0.12.0" }
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 socket2 = { version = "0.6", features = ["all"] }
