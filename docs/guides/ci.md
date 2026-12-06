@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - id: sfp
-        uses: spiderfootplus/spiderfootplus@v0.10.0
+        uses: spiderfootplus/spiderfootplus@v0.11.0
         with:
           target: example.com
           profile: passive

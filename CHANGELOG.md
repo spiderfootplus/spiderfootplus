@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-06
+
 ### Added
 - SYN ("half-open") port scanning on Linux: `--set port_scan.method=syn`.
   It sends the first packet of each connection itself and reads the answer,
@@ -666,5 +668,6 @@ control-plane exposure templates, and correlation-rule fixes.
 Initial engine, storage, CLI, REST API, correlation engine, template
 vulnerability-check engine, and the first native Rust modules.
 
-[Unreleased]: https://github.com/spiderfootplus/spiderfootplus/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/spiderfootplus/spiderfootplus/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/spiderfootplus/spiderfootplus/releases/tag/v0.11.0
 [0.10.0]: https://github.com/spiderfootplus/spiderfootplus/releases/tag/v0.10.0
