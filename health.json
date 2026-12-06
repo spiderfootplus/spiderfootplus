@@ -1,0 +1,386 @@
+{
+  "version": "0.12.0",
+  "checked_at": "2026-12-06T13:39:30Z",
+  "results": [
+    {
+      "module": "abuseipdb",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no AbuseIPDB API key set (spiderfootplus keys set abuseipdb)"
+    },
+    {
+      "module": "account_hunt",
+      "input": "USERNAME octocat",
+      "status": "ok",
+      "events": 218,
+      "millis": 58998
+    },
+    {
+      "module": "alienvault",
+      "input": "DOMAIN_NAME example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no AlienVault OTX API key set (spiderfootplus keys set alienvault)"
+    },
+    {
+      "module": "app_store",
+      "input": "DOMAIN_NAME spotify.com",
+      "status": "ok",
+      "events": 3,
+      "millis": 1935
+    },
+    {
+      "module": "archive_urls",
+      "input": "DOMAIN_NAME example.com",
+      "status": "ok",
+      "events": 5,
+      "millis": 46663
+    },
+    {
+      "module": "asn_map",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "ok",
+      "events": 3,
+      "millis": 966
+    },
+    {
+      "module": "breach",
+      "input": "EMAILADDR test@example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no Have I Been Pwned API key set (spiderfootplus keys set breach)"
+    },
+    {
+      "module": "cert_intel",
+      "input": "DOMAIN_NAME example.com",
+      "status": "empty",
+      "events": 0,
+      "millis": 47334,
+      "detail": "no events from a known-good input"
+    },
+    {
+      "module": "certspotter",
+      "input": "DOMAIN_NAME example.com",
+      "status": "ok",
+      "events": 2,
+      "millis": 459
+    },
+    {
+      "module": "cloud_ranges",
+      "input": "IP_ADDRESS 52.94.236.248",
+      "status": "ok",
+      "events": 1,
+      "millis": 207
+    },
+    {
+      "module": "cms_detect",
+      "input": "DOMAIN_NAME spiderfootplus.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no whatcms.org API key set (spiderfootplus keys set cms_detect)"
+    },
+    {
+      "module": "code_host_recon",
+      "input": "USERNAME octocat",
+      "status": "ok",
+      "events": 9,
+      "millis": 822
+    },
+    {
+      "module": "cohost",
+      "input": "IP_ADDRESS 9.9.9.9",
+      "status": "ok",
+      "events": 0,
+      "millis": 265
+    },
+    {
+      "module": "crtsh",
+      "input": "DOMAIN_NAME example.com",
+      "status": "ok",
+      "events": 1,
+      "millis": 46053
+    },
+    {
+      "module": "crypto_address",
+      "input": "BITCOIN_ADDRESS 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+      "status": "ok",
+      "events": 2,
+      "millis": 532
+    },
+    {
+      "module": "cve_lookup",
+      "input": "SOFTWARE_USED nginx 1.18.0",
+      "status": "ok",
+      "events": 6,
+      "millis": 14665
+    },
+    {
+      "module": "darkweb_search",
+      "input": "DOMAIN_NAME example.com",
+      "status": "error",
+      "events": 0,
+      "millis": 20628,
+      "detail": "Ahmia unreachable: error sending request for url (https://ahmia.fi/search/?q=%22example.com%22&58f5e7=bfc707): operation timed out"
+    },
+    {
+      "module": "dns_records",
+      "input": "DOMAIN_NAME spiderfootplus.com",
+      "status": "ok",
+      "events": 8,
+      "millis": 71
+    },
+    {
+      "module": "dns_resolve",
+      "input": "INTERNET_NAME spiderfootplus.com",
+      "status": "ok",
+      "events": 9,
+      "millis": 8
+    },
+    {
+      "module": "dns_srv",
+      "input": "DOMAIN_NAME spiderfootplus.com",
+      "status": "ok",
+      "events": 0,
+      "millis": 68
+    },
+    {
+      "module": "duckduckgo",
+      "input": "DOMAIN_NAME cloudflare.com",
+      "status": "ok",
+      "events": 7,
+      "millis": 129
+    },
+    {
+      "module": "email_check",
+      "input": "EMAILADDR test@mailinator.com",
+      "status": "ok",
+      "events": 1,
+      "millis": 856
+    },
+    {
+      "module": "fullhunt",
+      "input": "DOMAIN_NAME example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no FullHunt API key set (spiderfootplus keys set fullhunt)"
+    },
+    {
+      "module": "geoip",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "ok",
+      "events": 2,
+      "millis": 44
+    },
+    {
+      "module": "gleif",
+      "input": "COMPANY_NAME Cloudflare, Inc.",
+      "status": "ok",
+      "events": 3,
+      "millis": 1171
+    },
+    {
+      "module": "gravatar",
+      "input": "EMAILADDR test@example.com",
+      "status": "ok",
+      "events": 0,
+      "millis": 290
+    },
+    {
+      "module": "http_probe",
+      "input": "INTERNET_NAME spiderfootplus.com",
+      "status": "ok",
+      "events": 5,
+      "millis": 211
+    },
+    {
+      "module": "hunter",
+      "input": "DOMAIN_NAME example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no Hunter API key set (spiderfootplus keys set hunter)"
+    },
+    {
+      "module": "infostealer",
+      "input": "DOMAIN_NAME example.com",
+      "status": "error",
+      "events": 0,
+      "millis": 82,
+      "detail": "Hudson Rock returned HTTP 403"
+    },
+    {
+      "module": "internetdb",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "ok",
+      "events": 15,
+      "millis": 582
+    },
+    {
+      "module": "ip_anonymity",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "ok",
+      "events": 0,
+      "millis": 544
+    },
+    {
+      "module": "ip_blocklists",
+      "input": "IP_ADDRESS 9.9.9.9",
+      "status": "ok",
+      "events": 0,
+      "millis": 1823
+    },
+    {
+      "module": "ip_noise",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no noise-database API key set (spiderfootplus keys set ip_noise)"
+    },
+    {
+      "module": "ip_owner",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "ok",
+      "events": 2,
+      "millis": 259
+    },
+    {
+      "module": "leakix",
+      "input": "DOMAIN_NAME example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no LeakIX API key set (spiderfootplus keys set leakix)"
+    },
+    {
+      "module": "mail_security",
+      "input": "DOMAIN_NAME spiderfootplus.com",
+      "status": "ok",
+      "events": 1,
+      "millis": 224
+    },
+    {
+      "module": "name_pivot",
+      "input": "HUMAN_NAME Linus Torvalds",
+      "status": "ok",
+      "events": 10,
+      "millis": 735
+    },
+    {
+      "module": "netblock_hosts",
+      "input": "BGP_AS_OWNER 112",
+      "status": "ok",
+      "events": 512,
+      "millis": 251
+    },
+    {
+      "module": "passive_dns",
+      "input": "DOMAIN_NAME example.com",
+      "status": "ok",
+      "events": 27,
+      "millis": 1920
+    },
+    {
+      "module": "projectdiscovery",
+      "input": "DOMAIN_NAME example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no ProjectDiscovery Chaos API key set (spiderfootplus keys set projectdiscovery)"
+    },
+    {
+      "module": "related_domains",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "ok",
+      "events": 0,
+      "millis": 435
+    },
+    {
+      "module": "reputation",
+      "input": "DOMAIN_NAME example.com",
+      "status": "ok",
+      "events": 0,
+      "millis": 1104
+    },
+    {
+      "module": "scandb_pivot",
+      "input": "FAVICON_HASH -1840324437",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no scan-database key set (shodan_key or fofa_key+fofa_email)"
+    },
+    {
+      "module": "securitytrails",
+      "input": "DOMAIN_NAME example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no SecurityTrails API key set (spiderfootplus keys set securitytrails)"
+    },
+    {
+      "module": "shodan",
+      "input": "IP_ADDRESS 1.1.1.1",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no Shodan API key set (spiderfootplus keys set shodan)"
+    },
+    {
+      "module": "stopforumspam",
+      "input": "IP_ADDRESS 9.9.9.9",
+      "status": "ok",
+      "events": 0,
+      "millis": 304
+    },
+    {
+      "module": "tech_detect",
+      "input": "LINKED_URL_INTERNAL https://spiderfootplus.com/",
+      "status": "ok",
+      "events": 3,
+      "millis": 40
+    },
+    {
+      "module": "tls_cert",
+      "input": "INTERNET_NAME spiderfootplus.com",
+      "status": "ok",
+      "events": 4,
+      "millis": 15
+    },
+    {
+      "module": "urlscan",
+      "input": "DOMAIN_NAME example.com",
+      "status": "ok",
+      "events": 1,
+      "millis": 625
+    },
+    {
+      "module": "virustotal",
+      "input": "DOMAIN_NAME example.com",
+      "status": "skipped",
+      "events": 0,
+      "millis": 0,
+      "detail": "no VirusTotal API key set (spiderfootplus keys set virustotal)"
+    },
+    {
+      "module": "whois",
+      "input": "DOMAIN_NAME example.com",
+      "status": "ok",
+      "events": 2,
+      "millis": 120
+    },
+    {
+      "module": "wikipedia_edits",
+      "input": "IP_ADDRESS 143.231.249.141",
+      "status": "ok",
+      "events": 25,
+      "millis": 256
+    }
+  ]
+}
