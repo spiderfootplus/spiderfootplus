@@ -3,8 +3,10 @@
 //! port profiles (top100 / top1000 / full / a custom list), service naming
 //! from a small well-known table, and protocol-aware banner probing.
 //!
-//! SYN scanning (raw sockets, needs admin/root) is a planned opt-in; this
-//! module is the connect-scan path that works everywhere without privileges.
+//! The connect scan works everywhere without privileges. `method=syn` (Linux,
+//! root or `CAP_NET_RAW`) finds the open ports with a half-open scan first
+//! (see `syn.rs`) and connects only to those, for their banners; where a SYN
+//! scan cannot run, the connect scan is used instead.
 
 use crate::module_meta;
 use async_trait::async_trait;
@@ -12,6 +14,7 @@ use futures::stream::{self, StreamExt};
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -23,17 +26,18 @@ pub struct PortScan;
 static META: Lazy<ModuleMeta> = Lazy::new(|| {
     module_meta! {
         name: "port_scan",
-        summary: "TCP connect scan with rate limiting, port profiles, service naming and banner grab",
+        summary: "TCP connect scan (or SYN scan on Linux) with rate limiting, port profiles, service naming and banner grab",
         categories: ["Crawling and Scanning"],
         use_cases: [UseCase::Footprint, UseCase::Investigate],
         flags: ["invasive", "rawtcp"],
         watched: ["IP_ADDRESS", "IPV6_ADDRESS"],
         produced: ["TCP_PORT_OPEN", "TCP_PORT_OPEN_BANNER"],
         options: [
+            ("method", "connect", "connect | syn (half-open scan: Linux only, needs root or CAP_NET_RAW; falls back to connect)"),
             ("ports", "top1000", "top100 | top1000 | full (1-65535) | a comma list / ranges like 80,443,8000-8100"),
             ("timeout_ms", "1200", "Connect timeout per port"),
             ("concurrency", "512", "Simultaneous connects per host"),
-            ("rate", "2000", "Max connection attempts per second (0 = unlimited)"),
+            ("rate", "2000", "Max connection attempts (or SYN packets) per second (0 = unlimited)"),
             ("banner", "true", "Probe the service and read its banner"),
             ("retries", "0", "Retry a timed-out port this many times"),
             ("skip_cdn", "true", "Skip addresses on CDN edge networks (Cloudflare, Fastly): their open ports belong to the CDN, not the target")
@@ -174,6 +178,28 @@ impl Module for PortScan {
         let retries = ctx.opt_usize("retries", 0);
         let rate = ctx.opt_usize("rate", 2000);
 
+        // A SYN scan finds the open ports; the connects below then go to
+        // those alone.
+        let mut ports = ports;
+        if ctx.opt("method").unwrap_or("connect").trim() == "syn" {
+            match syn_sweep(ip, ports.clone(), timeout, rate, retries, ctx).await {
+                Ok(open) if grab => ports = open,
+                Ok(open) => {
+                    emit_open(ctx, event, ip, open.into_iter().map(|p| (p, None))).await;
+                    return Ok(());
+                }
+                Err(why) => {
+                    // Said once, not for every address of a scan.
+                    if !SYN_WARNED.swap(true, Ordering::Relaxed) {
+                        tracing::warn!("port_scan: {why}; using the connect scan");
+                    }
+                }
+            }
+            if ports.is_empty() || ctx.is_cancelled() {
+                return Ok(());
+            }
+        }
+
         // Token-bucket rate limiter: refill `rate` permits each second.
         let limiter = rate.gt(&0).then(|| Arc::new(Semaphore::new(rate)));
         if let Some(l) = &limiter {
@@ -230,25 +256,62 @@ impl Module for PortScan {
 
         let mut results = results;
         results.sort_by_key(|(p, _)| *p);
-        for (port, banner) in results {
-            if ctx.is_cancelled() {
-                break;
-            }
-            // An IPv6 address goes in brackets in front of a port.
-            let at = crate::net::with_port(&ip, port);
-            let label = match service(port) {
-                Some(svc) => format!("{at} ({svc})"),
-                None => at.clone(),
-            };
-            let open = ctx.emit("TCP_PORT_OPEN", label, event).await;
-            if let Some(b) = banner {
-                if !b.is_empty() {
-                    ctx.emit("TCP_PORT_OPEN_BANNER", format!("{at} {b}"), &open)
-                        .await;
-                }
+        emit_open(ctx, event, ip, results).await;
+        Ok(())
+    }
+}
+
+static SYN_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// The open ports of `ip` by SYN scan, or why one cannot run here.
+async fn syn_sweep(
+    ip: IpAddr,
+    ports: Vec<u16>,
+    timeout: Duration,
+    rate: usize,
+    retries: usize,
+    ctx: &ModuleCtx,
+) -> Result<Vec<u16>, String> {
+    if let Some(why) = crate::syn::unavailable() {
+        return Err(why);
+    }
+    let settings = crate::syn::Settings {
+        timeout,
+        rate,
+        retries,
+    };
+    let cancel = ctx.cancel_token();
+    tokio::task::spawn_blocking(move || {
+        crate::syn::sweep(ip, &ports, &settings, &|| cancel.is_cancelled())
+    })
+    .await
+    .map_err(|e| format!("the SYN scan stopped: {e}"))?
+    .map_err(|e| format!("the SYN scan of {ip} failed: {e}"))
+}
+
+async fn emit_open(
+    ctx: &ModuleCtx,
+    event: &Event,
+    ip: IpAddr,
+    open: impl IntoIterator<Item = (u16, Option<String>)>,
+) {
+    for (port, banner) in open {
+        if ctx.is_cancelled() {
+            break;
+        }
+        // An IPv6 address goes in brackets in front of a port.
+        let at = crate::net::with_port(&ip, port);
+        let label = match service(port) {
+            Some(svc) => format!("{at} ({svc})"),
+            None => at.clone(),
+        };
+        let open = ctx.emit("TCP_PORT_OPEN", label, event).await;
+        if let Some(b) = banner {
+            if !b.is_empty() {
+                ctx.emit("TCP_PORT_OPEN_BANNER", format!("{at} {b}"), &open)
+                    .await;
             }
         }
-        Ok(())
     }
 }
 

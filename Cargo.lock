@@ -2581,6 +2581,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "socket2",
  "spiderfootplus-core",
  "spiderfootplus-templates",
  "tokio",

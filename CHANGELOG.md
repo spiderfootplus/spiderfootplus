@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- SYN ("half-open") port scanning on Linux: `--set port_scan.method=syn`.
+  It sends the first packet of each connection itself and reads the answer,
+  so a large port range takes far fewer resources than the connect scan,
+  and connects only to the ports found open, for their banners. It needs
+  root or the `CAP_NET_RAW` capability and never goes through a proxy
+  (`--strict` leaves `port_scan` out, as before). Where it cannot run
+  (Windows, macOS, no privilege) the connect scan is used and the log says
+  so. The connect scan stays the default.
 - Scans can be stored in PostgreSQL instead of a SQLite file: set `database`
   (or `SPIDERFOOTPLUS_DATABASE`) to a `postgres://user:password@host/name`
   URL. Every command, the API and the MCP server work the same on both. The

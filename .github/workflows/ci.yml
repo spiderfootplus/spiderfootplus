@@ -89,6 +89,32 @@ jobs:
       - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
       - run: cargo test --workspace --locked
 
+  # A SYN scan needs a raw socket, so its tests run as root. The binaries are
+  # built as the runner's user and only run under sudo.
+  syn:
+    name: syn scan (root)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
+      - run: cargo test -p spiderfootplus-modules --locked --no-run
+      - name: Run the SYN scan tests as root
+        working-directory: crates/spiderfootplus-modules
+        run: |
+          set -euo pipefail
+          bins=$(cargo test -p spiderfootplus-modules --locked --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true) | .executable // empty')
+          ran=0
+          for bin in $bins; do
+            sudo "$bin" --include-ignored syn:: syn_scan | tee out.txt
+            ran=$((ran + $(grep -c '^test .* ok$' out.txt || true)))
+          done
+          rm -f out.txt
+          # 5 unit tests of the packet code, the scan of this machine, and
+          # the module with method=syn.
+          test "$ran" -ge 7
+
   legacy:
     runs-on: ubuntu-24.04
     steps:
