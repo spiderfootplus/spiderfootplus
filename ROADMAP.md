@@ -16,7 +16,7 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
 - Bounded memory: waiting events past a limit are kept on disk.
 - SQLite storage with paged reads, streamed exports, `prune` and scheduled
   retention.
-- 187 event types and 49 correlation rules that grade findings with their
+- 187 event types and 50 correlation rules that grade findings with their
   evidence.
 - Target types: domain, IPv4, IPv6, netblock, ASN, email, phone, name,
   username, bitcoin address.
@@ -24,7 +24,7 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
   data.
 
 **Collection**
-- 84 native modules: DNS (records, brute force, posture, passive DNS, PTR),
+- 85 native modules: DNS (records, brute force, posture, passive DNS, PTR),
   certificate transparency, HTTP probing and crawling, technology and WAF
   detection with versions and end-of-life checks, CVE lookup with KEV and
   EPSS, TLS, mail security, cloud buckets and ranges, takeover checks,
@@ -76,11 +76,10 @@ In this order:
    still reports one target.
 3. **More of the public template format.** Other protocols (DNS, TLS, TCP),
    `json` extractors and templates that report on extraction alone.
-4. **The event types no native module produces yet.** 132 of the 187 are
-   produced natively. Of the rest, some can be built (UDP service probes,
-   reputation of co-hosted and affiliated hosts, what archived pages
-   contained) and some have no source that still works without payment
-   (defacement archives, paste sites, job titles, leaked password hashes).
+4. **The event types no native module produces yet.** 148 of the 187 are
+   produced natively. Most of the rest have no source that still works
+   without payment (defacement archives, paste sites, job titles, leaked
+   password hashes).
 
 ## Later
 

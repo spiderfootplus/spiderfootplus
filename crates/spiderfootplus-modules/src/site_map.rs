@@ -50,21 +50,21 @@ static SCRIPT_SRC: Lazy<Regex> =
 /// Any script on the page, inline or loaded.
 static SCRIPT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)<script\b").unwrap());
 /// A Flash movie embedded in the page.
-static FLASH: Lazy<Regex> = Lazy::new(|| {
+pub(crate) static FLASH: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?i)(?:<embed\b|<object\b|<param\b)[^>]*\.swf\b|application/x-shockwave-flash"#)
         .unwrap()
 });
 /// A Java applet embedded in the page.
-static APPLET: Lazy<Regex> =
+pub(crate) static APPLET: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)<applet\b|application/x-java-applet").unwrap());
 
 /// A page carries at least one form.
-static FORM: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)<form\b").unwrap());
+pub(crate) static FORM: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)<form\b").unwrap());
 /// A form field that takes a password — i.e. the page is a sign-in page.
-static PASSWORD_FIELD: Lazy<Regex> =
+pub(crate) static PASSWORD_FIELD: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?i)<input\b[^>]*\btype\s*=\s*["']?password"#).unwrap());
 /// A form field that takes a file upload.
-static FILE_FIELD: Lazy<Regex> =
+pub(crate) static FILE_FIELD: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?i)<input\b[^>]*\btype\s*=\s*["']?file"#).unwrap());
 
 /// Identify a page by scheme, host and path only — no query or fragment, and

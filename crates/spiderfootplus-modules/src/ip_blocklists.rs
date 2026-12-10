@@ -1,4 +1,5 @@
-//! Is an address on a blocklist? Checks each of the target's addresses
+//! Is an address on a blocklist? Checks each of the target's addresses (and
+//! those of its affiliates, reported under their own types)
 //! against public lists of attacking hosts (downloaded once per process) and
 //! against DNS blocklists that mail servers use (one DNS question each).
 //!
@@ -60,8 +61,8 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         categories: ["Reputation Systems"],
         use_cases: [UseCase::Passive, UseCase::Footprint, UseCase::Investigate],
         flags: [],
-        watched: ["IP_ADDRESS"],
-        produced: ["BLACKLISTED_IPADDR", "MALICIOUS_IPADDR", "VULNERABILITY_CVE_MEDIUM"],
+        watched: ["IP_ADDRESS", "AFFILIATE_IPADDR"],
+        produced: ["BLACKLISTED_IPADDR", "MALICIOUS_IPADDR", "BLACKLISTED_AFFILIATE_IPADDR", "MALICIOUS_AFFILIATE_IPADDR", "VULNERABILITY_CVE_MEDIUM"],
         options: [
             ("blocklist_de", "https://lists.blocklist.de/lists/all.txt", "blocklist.de list URL (empty to skip)"),
             ("cins", "https://cinsscore.com/list/ci-badguys.txt", "CINS Army list URL (empty to skip)"),
@@ -109,6 +110,14 @@ impl Module for IpBlocklists {
         {
             return Ok(());
         }
+        // An affiliate's address is reported under its own types and is not
+        // a finding against the target.
+        let affiliate = event.event_type == "AFFILIATE_IPADDR";
+        let (malicious, blacklisted) = if affiliate {
+            ("MALICIOUS_AFFILIATE_IPADDR", "BLACKLISTED_AFFILIATE_IPADDR")
+        } else {
+            ("MALICIOUS_IPADDR", "BLACKLISTED_IPADDR")
+        };
         let feeds = self
             .feeds
             .get_or_init(|| async {
@@ -133,7 +142,7 @@ impl Module for IpBlocklists {
             .collect();
         if !listed.is_empty() {
             ctx.emit(
-                "MALICIOUS_IPADDR",
+                malicious,
                 format!("{ip} is listed by {}", listed.join("; ")),
                 event,
             )
@@ -164,7 +173,7 @@ impl Module for IpBlocklists {
             }
             if !on.is_empty() {
                 ctx.emit(
-                    "BLACKLISTED_IPADDR",
+                    blacklisted,
                     format!("{ip} is on the DNS blocklist(s) {}", on.join(", ")),
                     event,
                 )
@@ -173,7 +182,7 @@ impl Module for IpBlocklists {
             }
         }
 
-        if !listed.is_empty() {
+        if !listed.is_empty() && !affiliate {
             let sev = Severity::Medium;
             let msg = format!("[ip_blocklists] {ip} is listed by {}", listed.join("; "));
             let ev = spiderfootplus_core::Event::new(

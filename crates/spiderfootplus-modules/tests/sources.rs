@@ -589,6 +589,138 @@ async fn infostealer_reports_counts_never_credentials() {
     assert!(high.contains("RedLine"), "{high}");
 }
 
+/// What is near the target but not the target's is reported under its own
+/// types and is not a finding; a netblock the target owns is one.
+#[tokio::test]
+async fn reputation_covers_affiliates_neighbours_netblocks_and_networks() {
+    let (base, _) = serve(vec![
+        text("/hosts", "http://bad.neighbour.org/x.exe\n"),
+        text("/ips", "9.9.9.9\n9.9.9.200\n9.9.200.1\n"),
+        text(
+            "/drop4",
+            "; DROP\n9.9.8.0/23 ; SBL1\n149.112.0.0/16 ; SBL2\n",
+        ),
+        text(
+            "/asn",
+            "{\"asn\":64500,\"asname\":\"BAD-NET\"}\n{\"type\":\"metadata\"}\n",
+        ),
+    ])
+    .await;
+    let url = |p: &str| format!("{base}{p}");
+    let (hosts, ips, drop4, asn) = (url("/hosts"), url("/ips"), url("/drop4"), url("/asn"));
+    let opts = [
+        ("malware_feed", hosts.as_str()),
+        ("phishing_feed", ""),
+        ("malware_ip_feed", ips.as_str()),
+        ("spam_netblock_feed", drop4.as_str()),
+        ("spam_netblock_feed_v6", ""),
+        ("asn_feed", asn.as_str()),
+    ];
+    let check = |ty: &'static str, data: &'static str| async move {
+        let (res, ev) = run("reputation", "example.com", ty, data, &opts).await;
+        res.unwrap();
+        types(&ev)
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        check("CO_HOSTED_SITE", "bad.neighbour.org").await,
+        ["MALICIOUS_COHOST"]
+    );
+    assert_eq!(
+        check("AFFILIATE_INTERNET_NAME", "bad.neighbour.org").await,
+        ["MALICIOUS_AFFILIATE_INTERNET_NAME"]
+    );
+    assert!(check("CO_HOSTED_SITE", "fine.neighbour.org")
+        .await
+        .is_empty());
+    assert_eq!(
+        check("AFFILIATE_IPADDR", "9.9.9.9").await,
+        ["BLACKLISTED_AFFILIATE_IPADDR", "MALICIOUS_AFFILIATE_IPADDR"]
+    );
+    // A block the target owns: listed in part, and holding listed addresses.
+    assert_eq!(
+        check("NETBLOCK_OWNER", "9.9.0.0/16").await,
+        [
+            "BLACKLISTED_NETBLOCK",
+            "MALICIOUS_NETBLOCK",
+            "VULNERABILITY_CVE_MEDIUM"
+        ]
+    );
+    // A small block the target sits in: reported, no finding.
+    assert_eq!(
+        check("NETBLOCK_MEMBER", "9.9.9.0/24").await,
+        ["BLACKLISTED_SUBNET", "MALICIOUS_SUBNET"]
+    );
+    // A provider's large block: its other customers are not the target's
+    // business, unless the whole block is listed.
+    assert!(check("NETBLOCK_MEMBER", "9.9.0.0/16").await.is_empty());
+    assert_eq!(
+        check("NETBLOCK_MEMBER", "149.112.112.0/20").await,
+        ["BLACKLISTED_SUBNET"]
+    );
+    assert_eq!(
+        check("BGP_AS_OWNER", "AS64500 Bad Networks Ltd").await,
+        ["MALICIOUS_ASN", "VULNERABILITY_CVE_MEDIUM"]
+    );
+    assert!(check("BGP_AS_MEMBER", "AS64501").await.is_empty());
+}
+
+/// The archived copy of the page most likely to hold a form is read.
+#[tokio::test]
+async fn archive_urls_reports_what_an_archived_page_held() {
+    let (base, _) = serve(vec![
+        json("/cdx/search", "archive_urls", "wayback.txt"),
+        status("collinfo", 404),
+        Route {
+            needle: "/web/2id_/https://example.com/",
+            status: 200,
+            body:
+                r#"<meta name="generator" content="Drupal 7"><form><input type="password"></form>"#
+                    .to_string(),
+            content_type: "text/html",
+        },
+    ])
+    .await;
+    let o = [("wayback_base", base.as_str()), ("cc_base", base.as_str())];
+    let (res, ev) = run(
+        "archive_urls",
+        "example.com",
+        "DOMAIN_NAME",
+        "example.com",
+        &o,
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    let view = format!("{base}/web/2/https://example.com/");
+    assert_eq!(t["URL_FORM_HISTORIC"], vec![view.as_str()]);
+    assert_eq!(t["URL_PASSWORD_HISTORIC"], vec![view.as_str()]);
+    assert_eq!(
+        t["URL_WEB_FRAMEWORK_HISTORIC"],
+        vec![format!("Drupal 7 ({view})").as_str()]
+    );
+    assert!(!t.contains_key("URL_UPLOAD_HISTORIC"));
+
+    // inspect_pages=0 asks the archive for the list of URLs and nothing else.
+    let o = [
+        ("wayback_base", base.as_str()),
+        ("cc_base", base.as_str()),
+        ("inspect_pages", "0"),
+    ];
+    let (res, ev) = run(
+        "archive_urls",
+        "example.com",
+        "DOMAIN_NAME",
+        "example.com",
+        &o,
+    )
+    .await;
+    res.unwrap();
+    assert!(!by_type(&ev).contains_key("URL_FORM_HISTORIC"));
+}
+
 #[tokio::test]
 async fn archive_urls_keeps_target_urls_and_parameters() {
     let (base, _) = serve(vec![
