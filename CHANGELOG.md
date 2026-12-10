@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `udp_probe`: asks the common UDP services (DNS, NTP, NetBIOS, SNMP, SSDP,
+  SIP, mDNS, memcached) one question of their own protocol and reports the
+  ones that answer, with what they said (`UDP_PORT_OPEN`,
+  `UDP_PORT_OPEN_INFO`). It only reads, opens its own sockets (so
+  `--strict` drops it) and is not in the passive profile. 85 native
+  modules, producing 148 of the 187 event types.
+- Correlation rule `udp_service_exposed`: a local-network UDP service
+  (memcached, SNMP with the community "public", NetBIOS, SSDP, mDNS)
+  answers from the Internet. 50 rules.
+- `reputation` also checks what is near the target: affiliated and
+  co-hosted names, affiliates' addresses, the netblocks the target owns or
+  sits in, and the network (AS) that announces them, against the same
+  feeds plus the Spamhaus ASN-DROP list (`asn_feed`). Only a listing of
+  something the target owns is a finding; the rest is reported under its
+  own event types. `ip_blocklists` checks affiliates' addresses too.
+- `archive_urls` reads the archived copy of the pages most likely to have
+  held a form (`inspect_pages`, 25 by default) and reports the forms,
+  sign-in pages, uploads, Flash, Java applets and site software it finds
+  there.
+
 ## [0.12.0] - 2026-12-06
 
 ### Added

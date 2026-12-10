@@ -1,0 +1,31 @@
+id: udp_service_exposed
+version: 1
+meta:
+  name: Local-network UDP service answers from the Internet
+  description: >
+    A UDP service meant for a local network answered a question sent
+    from the Internet: memcached, SNMP with the default community
+    "public", NetBIOS, UPnP discovery (SSDP) or mDNS.
+
+    These services describe the host and its network to anyone who asks,
+    and because they answer a small request with a larger reply to an
+    address that is easy to forge, they are used to amplify
+    denial-of-service attacks against others. They should be reachable
+    from the local network only.
+  risk: MEDIUM
+collections:
+  - collect:
+      - method: exact
+        field: type
+        value: UDP_PORT_OPEN_INFO
+      - method: regex
+        field: data
+        value:
+          - ^memcached .*
+          - ^SNMP answers the default community.*
+          - ^NetBIOS name service.*
+          - ^UPnP device discovery.*
+          - ^mDNS answers.*
+aggregation:
+  field: data
+headline: "Local-network UDP service answers from the Internet: {data}"

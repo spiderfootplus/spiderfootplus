@@ -13,7 +13,7 @@ use ipnet::IpNet;
 use once_cell::sync::Lazy;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use spiderfootplus_templates::Severity;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -82,6 +82,30 @@ struct Feeds {
     phishing_hosts: HashSet<String>,
     malware_ips: HashSet<IpAddr>,
     spam_netblocks: Vec<IpNet>,
+    /// AS number -> the name the feed gives it.
+    bad_asns: HashMap<u32, String>,
+}
+
+/// The networks a Spamhaus ASN-DROP feed lists: one JSON object per line,
+/// `{"asn":64500,"asname":"..."}`. The last line is metadata without an `asn`.
+fn listed_asns(body: &str) -> HashMap<u32, String> {
+    body.lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l.trim()).ok())
+        .filter_map(|v| {
+            let asn = u32::try_from(v.get("asn")?.as_u64()?).ok()?;
+            let name = v.get("asname").and_then(|n| n.as_str()).unwrap_or("");
+            Some((asn, name.trim().to_string()))
+        })
+        .collect()
+}
+
+/// The AS number an event names: `AS64500` or `AS64500 Example Networks`.
+fn asn_of(data: &str) -> Option<u32> {
+    let rest = data
+        .trim()
+        .strip_prefix("AS")
+        .or(data.trim().strip_prefix("as"))?;
+    rest.split_whitespace().next()?.parse().ok()
 }
 
 pub struct Reputation {
@@ -103,14 +127,16 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
         categories: ["Reputation Systems"],
         use_cases: [UseCase::Footprint, UseCase::Investigate, UseCase::Passive],
         flags: ["slow"],
-        watched: ["DOMAIN_NAME", "INTERNET_NAME", "IP_ADDRESS", "IPV6_ADDRESS"],
-        produced: ["MALICIOUS_INTERNET_NAME", "MALICIOUS_IPADDR", "BLACKLISTED_IPADDR", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM"],
+        watched: ["DOMAIN_NAME", "INTERNET_NAME", "IP_ADDRESS", "IPV6_ADDRESS", "AFFILIATE_INTERNET_NAME", "CO_HOSTED_SITE", "AFFILIATE_IPADDR", "NETBLOCK_OWNER", "NETBLOCKV6_OWNER", "NETBLOCK_MEMBER", "NETBLOCKV6_MEMBER", "BGP_AS_OWNER", "BGP_AS_MEMBER"],
+        produced: ["MALICIOUS_INTERNET_NAME", "MALICIOUS_IPADDR", "BLACKLISTED_IPADDR", "MALICIOUS_AFFILIATE_INTERNET_NAME", "MALICIOUS_COHOST", "MALICIOUS_AFFILIATE_IPADDR", "BLACKLISTED_AFFILIATE_IPADDR", "MALICIOUS_NETBLOCK", "BLACKLISTED_NETBLOCK", "MALICIOUS_SUBNET", "BLACKLISTED_SUBNET", "MALICIOUS_ASN", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM"],
         options: [
             ("malware_feed", "https://urlhaus.abuse.ch/downloads/text_online/", "Feed of known-malware URLs (hosts are extracted)"),
             ("phishing_feed", "https://openphish.com/feed.txt", "Feed of known-phishing URLs (hosts are extracted)"),
             ("malware_ip_feed", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "Feed of known-malware IP addresses"),
             ("spam_netblock_feed", "https://www.spamhaus.org/drop/drop.txt", "Feed of spam / hijacked netblocks (CIDR)"),
             ("spam_netblock_feed_v6", "https://www.spamhaus.org/drop/dropv6.txt", "Feed of spam / hijacked IPv6 netblocks (CIDR)"),
+            ("asn_feed", "https://www.spamhaus.org/drop/asndrop.json", "Feed of networks (AS numbers) run by or for spammers and malware operators, one JSON object per line"),
+            ("subnet_prefix", "22", "A netblock the target only sits in is searched for listed addresses when it is this small or smaller (prefix length; IPv6 uses /48)"),
             ("maxbytes", "16777216", "Maximum bytes to read from any one feed")
         ],
         source: "Public threat-intelligence feeds"
@@ -142,9 +168,87 @@ impl Reputation {
                         f.spam_netblocks.extend(netblocks(&body));
                     }
                 }
+                if let Some(body) = fetch_feed(ctx, ctx.opt("asn_feed"), maxbytes).await {
+                    f.bad_asns = listed_asns(&body);
+                }
                 f
             })
             .await
+    }
+
+    /// The typed event alone. For what is near the target but not the
+    /// target's (an affiliate, a neighbour on the same address, the wider
+    /// network it sits in): worth knowing, not a mark against the target.
+    async fn note(&self, ty: &str, data: String, ctx: &ModuleCtx, src: &Event) {
+        if ctx.first_time(format!("{ty}|{data}")) {
+            ctx.emit(ty, data, src).await;
+        }
+    }
+
+    /// A netblock: is it, or part of it, on the spam / hijacked list, and
+    /// does it hold addresses on the malware list. `owned` is a block the
+    /// target owns; otherwise it is one the target only has an address in.
+    async fn netblock(
+        &self,
+        feeds: &Feeds,
+        block: IpNet,
+        owned: bool,
+        ctx: &ModuleCtx,
+        src: &Event,
+    ) {
+        // A neighbour in a hosting provider's /12 says nothing about the
+        // target, so a block the target only sits in must be small.
+        let small = match block {
+            IpNet::V4(n) => usize::from(n.prefix_len()) >= ctx.opt_usize("subnet_prefix", 22),
+            IpNet::V6(n) => n.prefix_len() >= 48,
+        };
+        let within = owned || small;
+        let listed = feeds
+            .spam_netblocks
+            .iter()
+            .find(|l| l.contains(&block) || (within && block.contains(*l)));
+        if let Some(l) = listed {
+            let data = if l.contains(&block) {
+                format!("{block} is inside the listed spam / hijacked netblock {l}")
+            } else {
+                format!("{block} contains the listed spam / hijacked netblock {l}")
+            };
+            if owned {
+                self.finding("BLACKLISTED_NETBLOCK", data, Severity::Medium, ctx, src)
+                    .await;
+            } else {
+                self.note("BLACKLISTED_SUBNET", data, ctx, src).await;
+            }
+        }
+        if !within {
+            return;
+        }
+        let mut bad: Vec<IpAddr> = feeds
+            .malware_ips
+            .iter()
+            .filter(|ip| block.contains(*ip))
+            .copied()
+            .collect();
+        if bad.is_empty() {
+            return;
+        }
+        bad.sort();
+        let shown: Vec<String> = bad.iter().take(5).map(|ip| ip.to_string()).collect();
+        let more = match bad.len() - shown.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        let data = format!(
+            "{block} holds {} address(es) on a known-malware IP blocklist: {}{more}",
+            bad.len(),
+            shown.join(", ")
+        );
+        if owned {
+            self.finding("MALICIOUS_NETBLOCK", data, Severity::Medium, ctx, src)
+                .await;
+        } else {
+            self.note("MALICIOUS_SUBNET", data, ctx, src).await;
+        }
     }
 
     async fn finding(&self, ty: &str, data: String, sev: Severity, ctx: &ModuleCtx, src: &Event) {
@@ -171,7 +275,51 @@ impl Module for Reputation {
         let feeds = self.load(ctx).await;
         let val = event.data.trim().to_ascii_lowercase();
 
-        if matches!(event.event_type.as_str(), "IP_ADDRESS" | "IPV6_ADDRESS") {
+        let ty = event.event_type.as_str();
+        if matches!(ty, "BGP_AS_OWNER" | "BGP_AS_MEMBER") {
+            if let Some((asn, name)) =
+                asn_of(&event.data).and_then(|a| Some((a, feeds.bad_asns.get(&a)?)))
+            {
+                let who = if name.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({name})")
+                };
+                self.finding(
+                    "MALICIOUS_ASN",
+                    format!("AS{asn}{who} is on a list of networks run by or for spammers and malware operators"),
+                    Severity::Medium,
+                    ctx,
+                    event,
+                )
+                .await;
+            }
+            return Ok(());
+        }
+        if ty.starts_with("NETBLOCK") {
+            if let Some(block) = parse_cidr(&val) {
+                self.netblock(feeds, block, ty.ends_with("_OWNER"), ctx, event)
+                    .await;
+            }
+            return Ok(());
+        }
+        if ty == "AFFILIATE_IPADDR" {
+            let Some(ip) = parse_ip(&val) else {
+                return Ok(());
+            };
+            if feeds.malware_ips.contains(&ip) {
+                let data = format!("{ip} is on a known-malware IP blocklist");
+                self.note("MALICIOUS_AFFILIATE_IPADDR", data, ctx, event)
+                    .await;
+            }
+            if feeds.spam_netblocks.iter().any(|net| net.contains(&ip)) {
+                let data = format!("{ip} falls in a listed spam / hijacked netblock");
+                self.note("BLACKLISTED_AFFILIATE_IPADDR", data, ctx, event)
+                    .await;
+            }
+            return Ok(());
+        }
+        if matches!(ty, "IP_ADDRESS" | "IPV6_ADDRESS") {
             let Some(ip) = parse_ip(&val) else {
                 return Ok(());
             };
@@ -201,6 +349,25 @@ impl Module for Reputation {
         // DOMAIN_NAME / INTERNET_NAME → host reputation.
         let host = val.trim_end_matches('.').to_string();
         if host.is_empty() {
+            return Ok(());
+        }
+        // An affiliate or a neighbour on the same address: reported, not
+        // held against the target.
+        let near = match ty {
+            "AFFILIATE_INTERNET_NAME" => Some("MALICIOUS_AFFILIATE_INTERNET_NAME"),
+            "CO_HOSTED_SITE" => Some("MALICIOUS_COHOST"),
+            _ => None,
+        };
+        if let Some(near) = near {
+            for (set, what) in [
+                (&feeds.malware_hosts, "known-malware"),
+                (&feeds.phishing_hosts, "known-phishing"),
+            ] {
+                if set.contains(&host) {
+                    let data = format!("{host} is on a {what} host blocklist");
+                    self.note(near, data, ctx, event).await;
+                }
+            }
             return Ok(());
         }
         if feeds.malware_hosts.contains(&host) {
@@ -268,6 +435,17 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         assert!(blocks.iter().any(|n| n.contains(&ip("2001:db8:41::7"))));
         assert!(blocks.iter().any(|n| n.contains(&ip("192.0.2.200"))));
+    }
+
+    #[test]
+    fn reads_the_asn_feed_and_asn_events() {
+        let feed = "{\"asn\":64500,\"rir\":\"ripencc\",\"asname\":\"BAD-NET\"}\n{\"asn\":64501}\n{\"type\":\"metadata\",\"records\":2}\n";
+        let m = listed_asns(feed);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[&64500], "BAD-NET");
+        assert_eq!(asn_of("AS64500 Example Networks"), Some(64500));
+        assert_eq!(asn_of("AS64501"), Some(64501));
+        assert_eq!(asn_of("64501"), None);
     }
 
     #[test]

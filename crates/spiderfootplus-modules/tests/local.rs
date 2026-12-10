@@ -132,6 +132,65 @@ async fn port_scan_finds_open_port_and_banner() {
     assert_eq!(banner.source_id, Some(open[0].id));
 }
 
+/// A UDP service that answers is reported with what it said; a port with
+/// nothing behind it, and a service asked in the wrong protocol's port, are
+/// not reported at all.
+#[tokio::test]
+async fn udp_probe_reports_the_service_that_answers() {
+    let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 512];
+        loop {
+            let (n, from) = server.recv_from(&mut buf).await.unwrap();
+            // An NTP server: answers a 48-byte client request, nothing else.
+            if n == 48 && buf[0] & 7 == 3 {
+                let mut reply = [0u8; 48];
+                reply[0] = 0x24;
+                reply[1] = 1;
+                reply[12..16].copy_from_slice(b"GPS\0");
+                let _ = server.send_to(&reply, from).await;
+            }
+        }
+    });
+    // Nothing listens on the second port.
+    let closed = {
+        let s = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        s.local_addr().unwrap().port()
+    };
+    let ports = format!("ntp:{port},dns:{port},memcached:{closed}");
+    let opts = [
+        ("ports", ports.as_str()),
+        ("timeout_ms", "400"),
+        ("retries", "0"),
+    ];
+    let (c, mut rx) = ctx("udp_probe", &opts).await;
+    let root = Event::root(c.scan_id, "127.0.0.1");
+    let ev = Event::new(c.scan_id, "IP_ADDRESS", "127.0.0.1", "test", Some(&root));
+    spiderfootplus_modules::udp_probe::UdpProbe
+        .handle(&ev, &c)
+        .await
+        .unwrap();
+    let out = drain(&mut rx).await;
+    let got: Vec<(&str, &str)> = out
+        .iter()
+        .map(|e| (e.event_type.as_str(), e.data.as_str()))
+        .collect();
+    let at = format!("127.0.0.1:{port}");
+    assert_eq!(
+        got,
+        [
+            ("UDP_PORT_OPEN", at.as_str()),
+            (
+                "UDP_PORT_OPEN_INFO",
+                "NTP version 4, stratum 1, reference GPS"
+            )
+        ]
+    );
+    // What the service said hangs off the port, not the address.
+    assert_eq!(out[1].source_id, Some(out[0].id));
+}
+
 /// With `method=syn` the open port is found by a SYN scan where one can run
 /// (Linux, as root: CI runs this under sudo) and by the connect scan
 /// everywhere else. Either way the result is the same.

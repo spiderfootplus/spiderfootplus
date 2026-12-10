@@ -87,6 +87,7 @@ pub mod tls_cert;
 pub mod tls_health;
 pub mod tls_posture;
 pub mod typosquat;
+pub mod udp_probe;
 pub mod urlscan;
 pub mod virustotal;
 pub mod waf_detect;
@@ -169,6 +170,7 @@ pub fn register_all(reg: &mut ModuleRegistry) {
     reg.register(Arc::new(file_meta::FileMeta));
     reg.register(Arc::new(junk_files::JunkFiles));
     reg.register(Arc::new(cohost::Cohost));
+    reg.register(Arc::new(udp_probe::UdpProbe));
     reg.register(Arc::new(stopforumspam::StopForumSpam));
     reg.register(Arc::new(app_store::AppStore));
     reg.register(Arc::new(wikipedia_edits::WikipediaEdits));

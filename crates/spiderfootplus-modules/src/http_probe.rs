@@ -27,7 +27,7 @@ static META: Lazy<ModuleMeta> = Lazy::new(|| {
 });
 
 static TITLE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap());
-static GENERATOR: Lazy<Regex> = Lazy::new(|| {
+pub(crate) static GENERATOR: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?i)<meta[^>]+name=["']generator["'][^>]+content=["']([^"']+)"#).unwrap()
 });
 
