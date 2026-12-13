@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `cert_intel` reads Cert Spotter when crt.sh does not answer, and says in
+  the scan which source the certificates came from. New options
+  `fallback_base` and `fallback_pages`. When neither source answers, the
+  scan says certificate intelligence was skipped instead of failing
+  silently.
 - `udp_probe`: asks the common UDP services (DNS, NTP, NetBIOS, SNMP, SSDP,
   SIP, mDNS, memcached) one question of their own protocol and reports the
   ones that answer, with what they said (`UDP_PORT_OPEN`,
@@ -26,6 +31,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   held a form (`inspect_pages`, 25 by default) and reports the forms,
   sign-in pages, uploads, Flash, Java applets and site software it finds
   there.
+
+### Changed
+- A data source that answers HTTP 401 or 403 is reported as having refused
+  the request (it needs a key it was not given, or it does not serve this
+  address or automated clients), instead of a bare status code.
+
+### Fixed
+- The nightly module-health workflow failed at its publishing step since
+  2026-12-07, because the report it had just written blocked the switch to
+  the `status` branch. The report is moved out of the working tree first.
 
 ## [0.12.0] - 2026-12-06
 
