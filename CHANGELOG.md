@@ -17,6 +17,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   findings out again. With `--server` it reads a server's scans, read-only.
   `NO_COLOR` is respected; from a pipe it stops with an error and names the
   commands to use instead. See `docs/guides/tui.md`.
+- Templates can ask DNS questions. A `dns` entry asks for one record type
+  (A, AAAA, CNAME, MX, NS, TXT, SOA, PTR, CAA, SRV) at the host or a name
+  under it, and its matchers and extractors read the answer (`answer`,
+  `rcode`). `template_scan` asks them once for each host name a scan finds,
+  through the shared resolver; a question no server answered never fires.
+  `dns` templates of a public set are imported.
+- `json` extractors in templates: paths into a JSON answer (`.a.b`,
+  `.items[0]`, `.items[].name`, `.a | .b`). A filter that is more than a
+  path is refused when the template is read. Public templates that use
+  them are imported.
 - `cert_intel` reads Cert Spotter when crt.sh does not answer, and says in
   the scan which source the certificates came from. New options
   `fallback_base` and `fallback_pages`. When neither source answers, the
@@ -43,6 +53,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   there.
 
 ### Changed
+- `template_scan` also watches `INTERNET_NAME`, for the templates' `dns`
+  questions. With only the built-in templates, which ask none, it does
+  nothing more than before.
 - A data source that answers HTTP 401 or 403 is reported as having refused
   the request (it needs a key it was not given, or it does not serve this
   address or automated clients), instead of a bare status code.

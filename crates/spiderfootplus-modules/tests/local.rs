@@ -755,3 +755,91 @@ async fn definite_no_records_still_flags_missing_spf_and_dmarc() {
 async fn nonexistent_domain_gets_no_spf_verdict() {
     no_records_case(false).await;
 }
+
+/// A template's `dns` questions are asked about each host name the scan
+/// finds, once, through the shared resolver; the HTTP-only templates ask
+/// nothing there.
+#[tokio::test]
+async fn template_scan_asks_a_templates_dns_questions_about_a_host_name() {
+    let port = dns_server(example_zone).await;
+    let spf = spiderfootplus_templates::parse(
+        r#"id: spf-hard-fail
+info:
+  name: SPF record ends in a hard fail
+  severity: low
+dns:
+  - name: "{{FQDN}}"
+    type: TXT
+    matchers-condition: and
+    matchers:
+      - type: word
+        words: ["v=spf1"]
+      - type: regex
+        regex: ['(?m)IN\tTXT\tv=spf1 .*-all$']
+      - type: word
+        part: rcode
+        words: [NOERROR]
+    extractors:
+      - type: regex
+        name: spf
+        regex: ['v=spf1 [^\n]*']
+  - name: "_dmarc.{{FQDN}}"
+    type: TXT
+    matchers:
+      - type: word
+        name: reject
+        words: ["p=reject"]
+  - name: "absent.{{FQDN}}"
+    type: TXT
+    matchers:
+      - type: word
+        words: ["v=spf1"]
+"#,
+    )
+    .unwrap();
+    let mut templates = spiderfootplus_templates::bundled();
+    templates.push(spf);
+    let m = spiderfootplus_modules::templates::TemplateScan::new(templates).with_nameservers(
+        vec!["127.0.0.1".parse().unwrap()],
+        port,
+        Duration::from_secs(2),
+    );
+    assert!(m.meta().watched.iter().any(|t| t == "INTERNET_NAME"));
+    let (c, mut rx) = ctx("template_scan", &[]).await;
+    let root = Event::root(c.scan_id, "example.com");
+    let host = Event::new(
+        c.scan_id,
+        "INTERNET_NAME",
+        "Example.com",
+        "test",
+        Some(&root),
+    );
+    m.handle(&host, &c).await.unwrap();
+    // The same name again, as another module would report it.
+    let again = Event::new(
+        c.scan_id,
+        "INTERNET_NAME",
+        "example.com.",
+        "test",
+        Some(&root),
+    );
+    m.handle(&again, &c).await.unwrap();
+    let out: Vec<(String, String, u8)> = drain(&mut rx)
+        .await
+        .into_iter()
+        .map(|e| (e.event_type, e.data, e.risk))
+        .collect();
+    assert_eq!(out.len(), 2, "{out:#?}");
+    assert_eq!(
+        out[0],
+        (
+            "VULNERABILITY_CVE_LOW".to_string(),
+            "[spf-hard-fail] SPF record ends in a hard fail at example.com (TXT record) spf=v=spf1 include:_spf.example.net -all".to_string(),
+            35
+        )
+    );
+    assert_eq!(
+        out[1].1,
+        "[spf-hard-fail] SPF record ends in a hard fail at _dmarc.example.com (TXT record) (reject)"
+    );
+}

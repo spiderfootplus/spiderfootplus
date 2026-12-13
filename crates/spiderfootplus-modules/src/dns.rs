@@ -102,6 +102,13 @@ impl From<NetError> for Failure {
     }
 }
 
+/// Why a question got no answer, before it is sorted into a [`Failure`].
+enum Unanswered {
+    /// The resolver could not be set up.
+    Setup(String),
+    Net(NetError),
+}
+
 /// A resolver for one module.
 pub struct Dns {
     /// `Err` when the resolver could not be set up; every question then
@@ -156,16 +163,26 @@ impl Dns {
         }
     }
 
-    fn resolver(&self) -> Result<&TokioResolver, Failure> {
-        self.inner
-            .as_ref()
-            .map_err(|why| Failure::NoAnswer(why.clone()))
-    }
-
     /// An answer too large for UDP comes back cut short, and is asked for
     /// again over TCP. The library does this itself for one server; when
     /// two servers that were asked at once both answer "cut short", it
     /// gives up instead, so that case is finished here.
+    async fn ask_net<'a, T, F>(
+        &'a self,
+        question: impl Fn(&'a TokioResolver) -> F,
+    ) -> Result<T, Unanswered>
+    where
+        F: std::future::Future<Output = Result<T, NetError>>,
+    {
+        let setup = |why: &String| Unanswered::Setup(why.clone());
+        match question(self.inner.as_ref().map_err(setup)?).await {
+            Err(NetError::Truncated) => question(self.tcp.as_ref().map_err(setup)?)
+                .await
+                .map_err(Unanswered::Net),
+            other => other.map_err(Unanswered::Net),
+        }
+    }
+
     async fn ask<'a, T, F>(
         &'a self,
         question: impl Fn(&'a TokioResolver) -> F,
@@ -173,16 +190,10 @@ impl Dns {
     where
         F: std::future::Future<Output = Result<T, NetError>>,
     {
-        match question(self.resolver()?).await {
-            Err(NetError::Truncated) => {
-                let tcp = self
-                    .tcp
-                    .as_ref()
-                    .map_err(|why| Failure::NoAnswer(why.clone()))?;
-                Ok(question(tcp).await?)
-            }
-            other => Ok(other?),
-        }
+        self.ask_net(question).await.map_err(|e| match e {
+            Unanswered::Setup(why) => Failure::NoAnswer(why),
+            Unanswered::Net(e) => e.into(),
+        })
     }
 
     /// The IPv4 and IPv6 addresses of a host. Never `Ok` and empty.
@@ -217,6 +228,46 @@ impl Dns {
     pub async fn names_of(&self, ip: IpAddr) -> Result<Vec<String>, Failure> {
         self.records(&Name::from(ip).to_utf8(), RecordType::PTR)
             .await
+    }
+}
+
+/// The whole answer to one question, for the template engine's `dns`
+/// questions: every record with its name and lifetime, and whether the name
+/// exists at all.
+#[async_trait::async_trait]
+impl spiderfootplus_templates::Resolver for Dns {
+    async fn query(
+        &self,
+        name: &str,
+        kind: &str,
+    ) -> Result<spiderfootplus_templates::DnsAnswer, String> {
+        use spiderfootplus_templates::{DnsAnswer, DnsRecord};
+        let kind: RecordType = kind
+            .parse()
+            .map_err(|_| format!("`{kind}` is not a record type"))?;
+        let answer = |rcode: &str, records| DnsAnswer {
+            rcode: rcode.to_string(),
+            records,
+        };
+        match self.ask_net(|r| r.lookup(name, kind)).await {
+            Ok(found) => Ok(answer(
+                "NOERROR",
+                found
+                    .answers()
+                    .iter()
+                    .map(|r| DnsRecord {
+                        name: r.name.to_string(),
+                        ttl: r.ttl,
+                        kind: r.record_type().to_string(),
+                        data: r.data.to_string(),
+                    })
+                    .collect(),
+            )),
+            Err(Unanswered::Net(e)) if e.is_nx_domain() => Ok(answer("NXDOMAIN", Vec::new())),
+            Err(Unanswered::Net(e)) if e.is_no_records_found() => Ok(answer("NOERROR", Vec::new())),
+            Err(Unanswered::Net(e)) => Err(e.to_string()),
+            Err(Unanswered::Setup(why)) => Err(why),
+        }
     }
 }
 

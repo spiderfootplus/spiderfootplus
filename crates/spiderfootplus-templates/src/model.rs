@@ -1,18 +1,19 @@
 //! The template format.
 //!
 //! A template is a YAML file: an `id`, `info` (name, severity, tags), and one
-//! or more `http` requests. Each request sends HTTP to the scan target (a
-//! list of `path`s, or whole requests written out under `raw`), then applies
-//! `matchers` (and optional `extractors`) to the answer. A template "fires"
-//! when its matchers pass. Severity maps to VULNERABILITY_CVE_* /
-//! VULNERABILITY_GENERAL events.
+//! or more `http` requests, `dns` questions, or both. An `http` request
+//! sends HTTP to the scan target (a list of `path`s, or whole requests
+//! written out under `raw`); a `dns` question asks for one record type at
+//! the host or a name under it. `matchers` (and optional `extractors`) are
+//! then applied to the answer. A template "fires" when its matchers pass.
+//! Severity maps to VULNERABILITY_CVE_* / VULNERABILITY_GENERAL events.
 //!
 //! [`parse`] refuses a template the engine cannot run in full: an unknown
 //! field, a pattern or expression that does not compile, a placeholder
 //! nothing fills in, a method that changes the remote side. A template never
 //! loads and then quietly checks nothing.
 
-use crate::dsl;
+use crate::{dns, dsl, jsonpath};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +26,14 @@ pub const BUILTINS: &[&str] = &[
     "BaseURL", "RootURL", "Hostname", "Host", "FQDN", "Port", "Path", "Scheme",
 ];
 
+/// The placeholders a `dns` question has: each is the host, which has no
+/// URL around it there.
+pub const DNS_BUILTINS: &[&str] = &["FQDN", "Host", "Hostname"];
+
+/// The parts of a DNS answer. `body`, `raw` and `all` are the answer too,
+/// so a matcher without a `part` reads it.
+pub const DNS_PARTS: &[&str] = &["answer", "rcode", "body", "raw", "all"];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Template {
@@ -36,6 +45,10 @@ pub struct Template {
     pub variables: BTreeMap<String, String>,
     #[serde(default, rename = "http", alias = "requests")]
     pub requests: Vec<Request>,
+    /// Questions asked of DNS about the host, apart from the `http` requests:
+    /// what one finds is not in reach of the other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dns: Vec<DnsRequest>,
     /// Stop after the first request block that fires.
     #[serde(default, rename = "stop-at-first-match")]
     pub stop_at_first_match: bool,
@@ -129,6 +142,32 @@ pub struct Request {
     pub req_condition: bool,
 }
 
+/// One question asked of DNS, and what to look for in the answer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DnsRequest {
+    /// The name to ask about: the host (`{{FQDN}}`) or a name under it
+    /// (`_dmarc.{{FQDN}}`).
+    #[serde(default = "default_dns_name")]
+    pub name: String,
+    /// The record type (see [`dns::TYPES`]).
+    #[serde(default = "default_dns_type", rename = "type")]
+    pub kind: String,
+    #[serde(default = "default_condition", rename = "matchers-condition")]
+    pub matchers_condition: String,
+    #[serde(default)]
+    pub matchers: Vec<Matcher>,
+    #[serde(default)]
+    pub extractors: Vec<Extractor>,
+}
+
+fn default_dns_name() -> String {
+    "{{FQDN}}".into()
+}
+fn default_dns_type() -> String {
+    "A".into()
+}
+
 fn default_method() -> String {
     "GET".into()
 }
@@ -209,6 +248,9 @@ pub struct Extractor {
     /// Expressions whose value is the extract.
     #[serde(default)]
     pub dsl: Vec<String>,
+    /// Paths into a JSON answer (see [`crate::jsonpath`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub json: Vec<String>,
     /// Keep the value for later requests without reporting it.
     #[serde(default)]
     pub internal: bool,
@@ -220,6 +262,7 @@ pub enum ExtractorKind {
     Regex,
     Kval,
     Dsl,
+    Json,
 }
 
 // ---- lenient scalars --------------------------------------------------------
@@ -430,13 +473,85 @@ pub fn check(t: &Template) -> Result<(), String> {
     }
     variable_order(&t.variables)?;
     // A named extract can be used by any later request.
+    let mut dns_names: BTreeSet<&str> = DNS_BUILTINS.iter().copied().collect();
+    dns_names.extend(t.variables.keys().map(String::as_str));
     for x in t.requests.iter().flat_map(|r| &r.extractors) {
         if is_name(&x.name) {
             names.insert(&x.name);
         }
     }
+    for x in t.dns.iter().flat_map(|r| &r.extractors) {
+        if is_name(&x.name) {
+            dns_names.insert(&x.name);
+        }
+    }
     for (i, r) in t.requests.iter().enumerate() {
         check_request(r, &names).map_err(|e| format!("request {}: {e}", i + 1))?;
+    }
+    for (i, r) in t.dns.iter().enumerate() {
+        check_dns(r, &dns_names).map_err(|e| format!("dns question {}: {e}", i + 1))?;
+    }
+    Ok(())
+}
+
+/// A `dns` question: a record type the engine asks for, a name that stays
+/// on the scan target, and matchers that read a part a DNS answer has.
+fn check_dns(r: &DnsRequest, names: &BTreeSet<&str>) -> Result<(), String> {
+    if !dns::TYPES.contains(&r.kind.to_ascii_uppercase().as_str()) {
+        return Err(format!(
+            "record type `{}` is not supported ({})",
+            r.kind,
+            dns::TYPES.join(", ")
+        ));
+    }
+    and_or("matchers-condition", &r.matchers_condition)?;
+    check_fill(&r.name, names)?;
+    // The host, or a name under it: the question ends with the host.
+    let ends_with_host = matches!(
+        pieces(r.name.trim().trim_end_matches('.')).last(),
+        Some(Piece::Expr(src)) if DNS_BUILTINS.contains(&src.trim())
+    );
+    if !ends_with_host {
+        return Err(format!(
+            "name `{}` does not end with `{{{{FQDN}}}}`; a question is about the scan target or a name under it",
+            r.name
+        ));
+    }
+    if r.matchers.is_empty() {
+        return Err("a dns question needs `matchers`".into());
+    }
+    let dns_part = |part: &str| -> Result<(), String> {
+        let p = part.trim().to_ascii_lowercase();
+        if DNS_PARTS.contains(&p.as_str()) {
+            Ok(())
+        } else {
+            Err(format!(
+                "part `{part}` is not a part of a DNS answer ({})",
+                DNS_PARTS.join(", ")
+            ))
+        }
+    };
+    for (i, m) in r.matchers.iter().enumerate() {
+        let at = |e: String| format!("matcher {}: {e}", i + 1);
+        check_matcher(m).map_err(at)?;
+        if m.kind == MatcherKind::Status {
+            return Err(at(
+                "a DNS answer has no status; match the part `rcode`".into()
+            ));
+        }
+        if m.kind != MatcherKind::Dsl {
+            dns_part(&m.part).map_err(at)?;
+        }
+    }
+    for (i, x) in r.extractors.iter().enumerate() {
+        let at = |e: String| format!("extractor {}: {e}", i + 1);
+        check_extractor(x).map_err(at)?;
+        match x.kind {
+            ExtractorKind::Kval => return Err(at("a DNS answer has no headers".into())),
+            ExtractorKind::Json => return Err(at("a DNS answer is not JSON".into())),
+            ExtractorKind::Regex => dns_part(&x.part).map_err(at)?,
+            ExtractorKind::Dsl => {}
+        }
     }
     Ok(())
 }
@@ -661,6 +776,14 @@ fn check_extractor(x: &Extractor) -> Result<(), String> {
             }
             for src in &x.dsl {
                 check_dsl(src)?;
+            }
+        }
+        ExtractorKind::Json => {
+            if x.json.is_empty() {
+                return Err("a json extractor needs `json`".into());
+            }
+            for src in &x.json {
+                jsonpath::compile(src)?;
             }
         }
     }

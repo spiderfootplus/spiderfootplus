@@ -1,7 +1,8 @@
 # Write a vulnerability template
 
 The template scanner checks web hosts for exposed files, panels and
-misconfigurations. A template is a YAML file in
+misconfigurations, and can ask [DNS questions](#dns-questions) about the host
+names a scan finds. A template is a YAML file in
 `crates/spiderfootplus-templates/templates/`; it is embedded into the binary at build time, so
 adding one is just dropping in a file. You can also keep templates in a
 directory of your own and [run them without rebuilding](#run-your-own-directory).
@@ -164,6 +165,7 @@ and a named one can be used by later requests and by expressions.
 | `regex` | `regex: [...]`, with `group` for a capture group |
 | `kval` | headers by name: `kval: [server, x_powered_by]` |
 | `dsl` | the value of an expression |
+| `json` | paths into a JSON answer: `json: ['.build.version']` |
 
 ```yaml
 extractors:
@@ -176,6 +178,30 @@ extractors:
 
 `internal: true` keeps a value for later requests without showing it. A
 finding shows at most five values per extractor and 120 characters of each.
+
+### JSON paths
+
+A `json` extractor reads the part as JSON and walks it:
+
+| path | reads |
+| --- | --- |
+| `.version` , `.build.version` | a member, and a member of that |
+| `."content type"` , `.["content type"]` | a member whose name is not a plain word |
+| `.items[0]` , `.items[-1]` | an element; negative counts from the end |
+| `.items[]` | every element of a list, or every value of an object |
+| `.items[] \| .name` | one path applied to what another found |
+
+```yaml
+extractors:
+  - type: json
+    name: modules
+    json: ['.modules[].name']
+```
+
+Text is reported as it is, numbers and `true`/`false` as written, an object
+or list as JSON. `null`, a member that is not there and an answer that is not
+JSON give nothing. Only paths are read: a filter that computes or selects
+(`select(...)`, `keys`, `length`, `,`) is refused when the template is read.
 
 ## Several requests
 
@@ -212,6 +238,52 @@ http:
 `req-condition: true` asks for the same without a numbered name.
 `stop-at-first-match: true` at the top of a template stops at the first
 entry that fires.
+
+## DNS questions
+
+A template can ask DNS about a host instead of, or as well as, sending it
+HTTP. Each entry under `dns` asks for one record type and applies its
+matchers to the answer:
+
+```yaml
+id: dmarc-policy-none
+info:
+  name: DMARC policy does not act on failures
+  severity: low
+dns:
+  - name: "_dmarc.{{FQDN}}"   # the host, or a name under it; default {{FQDN}}
+    type: TXT                 # A AAAA CNAME MX NS TXT SOA PTR CAA SRV; default A
+    matchers:
+      - type: word
+        words: ["p=none"]
+    extractors:
+      - type: regex
+        name: record
+        regex: ['v=DMARC1[^\n]*']
+```
+
+| part | holds |
+| --- | --- |
+| `answer` (also `body`, `raw`, `all`: the default) | the records, one a line, columns separated by tabs: `name. 300 IN TXT v=DMARC1; p=none` |
+| `rcode` | `NOERROR`, or `NXDOMAIN` when the name does not exist |
+
+`word`, `regex`, `size` and `dsl` matchers and `regex` and `dsl` extractors
+work as they do for HTTP; expressions read `answer` and `rcode`. A DNS answer
+has no status and no headers, so `status` matchers and `kval` extractors are
+refused there.
+
+- The questions are asked once for each host name the scan finds
+  (`INTERNET_NAME`), through the same resolver the DNS modules use. DNS
+  queries do not pass through `--proxy`.
+- A question is about the scan target: its name must end with `{{FQDN}}`
+  (`{{Host}}` and `{{Hostname}}` are the same there), and a name that is not
+  the host or under it is never asked.
+- A name with no record of the type, or one that does not exist, is an
+  answer, and a `negative` matcher can fire on it. When no server answers
+  (a timeout, a refusal, SERVFAIL) nothing is concluded and the entry does
+  not fire.
+- `dns` and `http` entries of one template run apart: a value extracted by
+  one is not in reach of the other.
 
 ## Avoid false positives
 
@@ -257,19 +329,25 @@ This lists every file left out and why.
 
 ## Importing existing template sets
 
-The format follows the widely used public one (`id`, `info`, `http` with
-`matchers` and `extractors`, `raw`, `dsl`, `variables`, `matchers-condition`,
-`part`, `negative`, ...), and a directory is read with that format's rules, so
+The format follows the widely used public one (`id`, `info`, `http` and `dns`
+with `matchers` and `extractors`, `raw`, `dsl`, `variables`,
+`matchers-condition`, `part`, `negative`, ...), and a directory is read with
+that format's rules, so
 templates written for it work unchanged when the engine can run all of them.
 
 A template is refused, with the reason, when:
 
-- it uses another protocol (`dns`, `tcp`, `ssl`, `file`, `headless`,
+- it uses another protocol (`tcp`, `ssl`, `file`, `headless`,
   `javascript`, `code`, ...), a `flow` script, or is `self-contained`;
 - it needs something the engine does not have: payload lists, malformed
   (`unsafe`) requests, pipelining, a shared session cookie, out-of-band
-  callbacks, response timing, random values, `json` or `xpath` extractors,
-  `binary` matchers, or a function not in the table above;
+  callbacks, response timing, random values, `xpath` extractors, a `json`
+  extractor that is more than a path, `binary` matchers, or a function not
+  in the table above;
+- its `dns` question is one the engine does not ask: a record type outside
+  the list above, a class other than `IN`, no recursion, a trace, resolvers
+  of its own, a name built from `{{RDN}}` or another placeholder the engine
+  does not fill in, or a part of the answer other than `answer` and `rcode`;
 - it does more than observe: a method other than `GET`, `HEAD`, `OPTIONS` or
   `POST`, or a tag that says it stresses the target, guesses credentials or
   carries an attack payload (`intrusive`, `dos`, `fuzz`, `brute-force`,
