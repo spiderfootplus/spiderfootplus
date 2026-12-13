@@ -167,6 +167,7 @@ spiderfootplus init                                       # starter config, read
 spiderfootplus try crtsh DOMAIN_NAME example.com          # run one module on one input
 spiderfootplus scans                                      # list stored operations
 spiderfootplus show <scan-id>                             # status, type counts, findings
+spiderfootplus tui                                        # full-screen: scans, findings, events, changes
 spiderfootplus diff <old-id> <new-id>                     # compare two scans of a target
 spiderfootplus prune --older-than 90d                     # delete old scans, shrink the database
 spiderfootplus summarize                                  # executive brief by Claude (your own key)
@@ -187,6 +188,7 @@ use; scans go to one database in your data folder), or use
 ## Interfaces
 
 - **CLI** — `spiderfootplus`, the primary interface.
+- **Terminal interface** — `spiderfootplus tui` browses the same scans full-screen: start a scan and follow it, read each finding with its evidence, filter events, mark false positives, see what changed since the previous scan ([guide](docs/guides/tui.md)).
 - **REST API + web UI** — `spiderfootplus serve` (bearer-auth on by default; prints a token). All routes under `/api` take `Authorization: Bearer <token>`. The web UI at `http://127.0.0.1:5001` starts scans, follows them live, and shows the posture grade, findings with their evidence, a searchable event table, a filterable relationship graph and what changed since the previous scan; API keys can be set from its Settings page.
 - **Spiderfootplus Cloud** — `spiderfootplus cloud login`, then `scan --push` or `cloud push` keeps results in your account on [spiderfootplus.com](https://spiderfootplus.com/account), private and encrypted, with a Changes view between runs. Optional: nothing leaves your machine unless you push it ([guide](docs/guides/cloud.md)).
 - **CI** — `scan --fail-on high` exits 5 on findings; `-o sarif` feeds GitHub code scanning; the repository is a GitHub Action ([guide](docs/guides/ci.md)).

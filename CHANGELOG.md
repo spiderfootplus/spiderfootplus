@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `spiderfootplus tui`: a full-screen terminal interface over the same
+  scans as the CLI and the web UI. The scan list with each scan's grade; a
+  scan followed as it runs; findings with the rule's meaning and the events
+  behind each one; events by type, with a text filter and each event's
+  chain back to the target; module health with log lines; what changed
+  since the previous scan of the target. `n` starts a scan from a profile,
+  `p` and `s` pause and stop it, `f` marks a false positive and works the
+  findings out again. With `--server` it reads a server's scans, read-only.
+  `NO_COLOR` is respected; from a pipe it stops with an error and names the
+  commands to use instead. See `docs/guides/tui.md`.
 - `cert_intel` reads Cert Spotter when crt.sh does not answer, and says in
   the scan which source the certificates came from. New options
   `fallback_base` and `fallback_pages`. When neither source answers, the

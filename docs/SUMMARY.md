@@ -11,6 +11,7 @@
 
 * [CLI reference](cli/reference.md)
 * [Flag conventions](cli/conventions.md)
+* [The terminal interface](guides/tui.md)
 * [Scan profiles and watch](guides/profiles-and-watch.md)
 * [Scope: --skip and --only](guides/scope.md)
 * [Spiderfootplus Cloud](guides/cloud.md)

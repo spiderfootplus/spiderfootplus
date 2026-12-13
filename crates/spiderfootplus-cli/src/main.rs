@@ -11,6 +11,7 @@ mod report_html;
 mod scanref;
 mod summarize;
 mod sysspec;
+mod tui;
 mod ui;
 mod watch;
 
@@ -2256,6 +2257,29 @@ async fn run() -> anyhow::Result<()> {
                     );
                 }
             }
+        }
+        Cmd::Tui { scan_id } => {
+            let (backend, app) = match cli.server.as_deref() {
+                Some(srv) => {
+                    let remote = client::Remote::new(srv, cli.token.clone())?;
+                    let store = remote
+                        .mirror()
+                        .await
+                        .with_context(|| format!("reading the scans on {srv}"))?;
+                    (
+                        tui::Backend::remote(store, remote),
+                        tui::App::new(format!("{srv} (read-only)"), true),
+                    )
+                }
+                None => {
+                    let label = spiderfootplus_core::store::database_label(&cfg.database);
+                    let reg = build_registry(&cfg, cli.legacy.as_ref());
+                    let store = Store::open(&cfg.database).await?;
+                    let scanner = Scanner::new(cfg, store, reg);
+                    (tui::Backend::local(scanner), tui::App::new(label, false))
+                }
+            };
+            tui::run(backend, app, scan_id).await?;
         }
         Cmd::Resume { scan_id, stream } => {
             if let Some(srv) = cli.server.as_deref() {

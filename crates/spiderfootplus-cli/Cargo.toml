@@ -38,6 +38,9 @@ futures.workspace = true
 serde.workspace = true
 colored = "3"
 terminal_size = "0.4"
+# The interactive `tui` command. Only the crossterm backend: no calendar
+# widget, no macros.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 rpassword = "7"
 chrono.workspace = true
 url.workspace = true
