@@ -5,6 +5,8 @@
 //! was started with `--no-auth`. The server's own token is generated on first
 //! start and printed, or set with SPIDERFOOTPLUS_API_TOKEN; named tokens,
 //! optionally read-only, are made on the Settings page (`/api/tokens`).
+//! Outside /api there is the web UI and `/healthz`, which need no token and
+//! tell nothing.
 
 mod admin;
 pub use admin::Caller;
@@ -113,6 +115,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state);
     Router::new()
         .route("/", get(index))
+        .route("/healthz", get(healthz))
         .route("/ui/{*file}", get(asset))
         .nest("/api", api)
         // The embedded UI is served from this same origin, so it needs no CORS.
@@ -137,6 +140,12 @@ async fn auth(
     }
 }
 
+/// `?token=` on the live stream.
+#[derive(Deserialize)]
+struct StreamToken {
+    token: Option<String>,
+}
+
 /// Who is calling, from the Authorization header (or, on the live stream
 /// only, `?token=`), and whether they may make this request.
 async fn identify(
@@ -154,16 +163,18 @@ async fn identify(
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::to_string);
     // EventSource cannot set headers, so the live stream, and only it, takes
-    // ?token=. Anywhere else a token in the URL would end up in logs.
+    // ?token=. Anywhere else a token in the URL would end up in logs. The
+    // browser percent-encodes it, which matters for a token the operator
+    // chose: a platform's generated secret is base64, with `+`, `/` and `=`.
     let from_query = || {
         uri.path()
             .ends_with("/stream")
-            .then(|| uri.query())
+            .then(|| Query::<StreamToken>::try_from_uri(uri).ok())
             .flatten()
-            .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("token=")))
-            .map(str::to_string)
+            .and_then(|Query(q)| q.token)
     };
-    let presented = from_header.or_else(from_query);
+    // An empty token is never a token, whatever the server was started with.
+    let presented = from_header.or_else(from_query).filter(|t| !t.is_empty());
     let caller = match presented.as_deref() {
         Some(t) if admin::same_secret(t, own) => Some(Caller::Admin),
         Some(t) if t.starts_with("sfpt_") => match st.scanner.store.find_api_token(t).await {
@@ -227,6 +238,14 @@ async fn index() -> Response {
         Html(body),
     )
         .into_response()
+}
+
+/// GET /healthz: the server is up and answering. It takes no token, so a
+/// hosting platform or a load balancer can ask without holding a secret, and
+/// for the same reason it says nothing about the server (`/api/server` does,
+/// to a caller with a token).
+async fn healthz() -> impl IntoResponse {
+    ([(header::CACHE_CONTROL, "no-store")], "ok\n")
 }
 
 /// The web UI's files, embedded in the binary.

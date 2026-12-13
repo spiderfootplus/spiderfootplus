@@ -140,7 +140,19 @@ impl GlobalConfig {
                 .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?,
             _ => Self::default(),
         };
-        for (k, v) in std::env::vars() {
+        cfg.overlay(std::env::vars());
+        Ok(cfg)
+    }
+
+    /// Lay `SPIDERFOOTPLUS_*` variables over the settings. A variable set to
+    /// nothing (a blank field on a hosting platform, `VAR=` in an env file)
+    /// is one that is not set: it never empties a setting.
+    fn overlay(&mut self, vars: impl IntoIterator<Item = (String, String)>) {
+        let cfg = self;
+        for (k, v) in vars {
+            if v.trim().is_empty() {
+                continue;
+            }
             if let Some(rest) = k.strip_prefix("SPIDERFOOTPLUS_API_KEY_") {
                 cfg.api_keys.insert(rest.to_lowercase(), v);
             } else if k == "SPIDERFOOTPLUS_DATABASE" {
@@ -171,7 +183,6 @@ impl GlobalConfig {
                 cfg.legacy_modules_dir = Some(PathBuf::from(v));
             }
         }
-        Ok(cfg)
     }
 
     /// Effective options for one module: module defaults, then config
@@ -196,6 +207,52 @@ impl GlobalConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn environment_variables_lie_over_the_settings() {
+        let mut cfg = GlobalConfig::default();
+        cfg.overlay(vars(&[
+            ("SPIDERFOOTPLUS_DATABASE", "postgres://u:p@db:5432/scans"),
+            ("SPIDERFOOTPLUS_API_KEY_SHODAN", "k1"),
+            ("SPIDERFOOTPLUS_RETENTION_DAYS", "90"),
+            ("PATH", "/usr/bin"),
+        ]));
+        assert_eq!(cfg.database, PathBuf::from("postgres://u:p@db:5432/scans"));
+        assert_eq!(cfg.api_keys.get("shodan").map(String::as_str), Some("k1"));
+        assert_eq!(cfg.retention_days, 90);
+    }
+
+    #[test]
+    fn a_variable_set_to_nothing_changes_nothing() {
+        // A hosting platform's blank field and `VAR=` in an env file both
+        // arrive as an empty value. It must not empty the database path,
+        // set an empty proxy or count as an API key.
+        let mut cfg = GlobalConfig {
+            proxy: Some("socks5://127.0.0.1:9050".into()),
+            ..GlobalConfig::default()
+        };
+        let before = cfg.database.clone();
+        cfg.overlay(vars(&[
+            ("SPIDERFOOTPLUS_DATABASE", ""),
+            ("SPIDERFOOTPLUS_PROXY", "  "),
+            ("SPIDERFOOTPLUS_API_KEY_SHODAN", ""),
+            ("SPIDERFOOTPLUS_LEGACY_MODULES", ""),
+        ]));
+        assert_eq!(cfg.database, before);
+        assert_eq!(cfg.proxy.as_deref(), Some("socks5://127.0.0.1:9050"));
+        assert!(cfg.api_keys.is_empty());
+        assert_eq!(
+            cfg.legacy_modules_dir,
+            GlobalConfig::default().legacy_modules_dir
+        );
+    }
 
     /// `init` writes this file, and it is now found without -c, so it must
     /// parse and must not change any default.

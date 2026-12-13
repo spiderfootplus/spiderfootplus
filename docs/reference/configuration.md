@@ -19,6 +19,8 @@ The config file is found without `-c`, in this order:
    writes it (`~/.config/spiderfootplus` on Linux, `~/Library/Application
    Support/spiderfootplus` on macOS, `%APPDATA%\spiderfootplus\config` on
    Windows; the same folder holds the key store and saved profiles).
+   `SPIDERFOOTPLUS_CONFIG_DIR` names another folder; the Docker image sets it
+   to `/data/config`, so the key store is kept in the data volume.
 
 ## Where scans are stored
 
@@ -110,7 +112,18 @@ Every value can come from the environment — useful for CI and containers:
 | `SPIDERFOOTPLUS_LEGACY_MODULES` | legacy module directory |
 | `SPIDERFOOTPLUS_API_KEY_<MODULE>` | an API key, e.g. `SPIDERFOOTPLUS_API_KEY_SHODAN` |
 | `SPIDERFOOTPLUS_CONFIG` | config file path |
+| `SPIDERFOOTPLUS_CONFIG_DIR` | the folder of the key store, saved profiles and per-user config file |
+| `SPIDERFOOTPLUS_DATA_DIR` | the folder of the default scan database |
+| `SPIDERFOOTPLUS_KEYS_PASSPHRASE` | a passphrase to encrypt the key store under |
+| `SPIDERFOOTPLUS_BIND` | `serve`: the address to listen on (`--bind`) |
+| `PORT` | `serve`: the port, when the address names none |
+| `SPIDERFOOTPLUS_PUBLIC_URL` | `serve`: the address people open the web UI at (`--public-url`) |
+| `SPIDERFOOTPLUS_API_TOKEN` | `serve`: the sign-in token (`--token`) |
 | `NO_COLOR` | disable coloured output |
+
+A variable set to nothing (`SPIDERFOOTPLUS_PROXY=`, a blank field on a hosting
+platform) is treated as not set. Running `serve` on a server is covered in
+[Deploying to a server or the cloud](../guides/deploying.md).
 
 Which providers need a key, and which still have a free tier, is in
 [Data providers](providers.md).

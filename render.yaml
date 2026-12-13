@@ -1,0 +1,30 @@
+# Render Blueprint: one web service running the released image, with a disk
+# for its scans, API keys and sign-in token.
+#
+#   https://render.com/deploy?repo=https://github.com/spiderfootplus/spiderfootplus
+#
+# When it is up, open the service's address and paste the value of
+# SPIDERFOOTPLUS_API_TOKEN (the service's Environment page) under
+# Settings > Server token.
+# docs/guides/deploying.md has the details.
+
+services:
+  - type: web
+    name: spiderfootplus
+    runtime: image
+    image:
+      url: ghcr.io/spiderfootplus/spiderfootplus:latest
+    healthCheckPath: /healthz
+    # No `plan`, so Render uses its smallest paid instance. The free one
+    # cannot have a disk, and it is put to sleep when no request comes in,
+    # which would stop scans and monitors in the middle.
+    disk:
+      name: spiderfootplus-data
+      mountPath: /data
+      # Can be raised later, never lowered.
+      sizeGB: 1
+    envVars:
+      # The sign-in token. Render makes a random one on the first deploy and
+      # keeps it; the server does not write it to its log.
+      - key: SPIDERFOOTPLUS_API_TOKEN
+        generateValue: true
