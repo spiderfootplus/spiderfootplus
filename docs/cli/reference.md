@@ -874,9 +874,9 @@ spiderfootplus scan example.com -m cms_detect
 
 ## Keyed sources
 
-Ten native modules read a third-party service. Nine of them use **your own
+Thirteen native modules read a third-party service. Twelve of them use **your own
 API key** and skip themselves when none is set, so a scan without keys runs
-as before; `urlscan` needs no key. All ten are passive: they ask the service
+as before; `urlscan` needs no key. All thirteen are passive: they ask the service
 about the target and never contact the target, and their requests go through
 the configured proxy.
 
@@ -887,6 +887,9 @@ the configured proxy.
 | `securitytrails` | SecurityTrails | the domain's subdomains, current and historic | subdomains |
 | `alienvault` | AlienVault OTX | passive DNS for the domain; the reputation of each address | subdomains, `MALICIOUS_IPADDR` |
 | `abuseipdb` | AbuseIPDB | abuse reports against each address, IPv4 and IPv6 | `MALICIOUS_IPADDR` |
+| `censys` | Censys Platform API | the host record of each address, IPv4 and IPv6 | open TCP and UDP ports, the banner each service sent (`TCP_PORT_OPEN_BANNER`), software with versions, operating system |
+| `greynoise` | GreyNoise (full IP lookup, paid key) | what GreyNoise's sensors saw each IPv4 address do | `MALICIOUS_IPADDR` with the tags, CVEs tried, actor and last day seen; `IP_NOISE_CONTEXT` for benign scanners and known business services |
+| `ipinfo` | IPinfo (Lite by default; `plan = core` with a paid token) | where each address is and whose network it is on | `GEOINFO`, `BGP_AS_MEMBER`, `BGP_AS_OWNER` |
 | `hunter` | Hunter | e-mail addresses published for the domain | `EMAILADDR`, `EMAILADDR_GENERIC`, `HUMAN_NAME` |
 | `projectdiscovery` | ProjectDiscovery Chaos | the domain's subdomains | subdomains |
 | `leakix` | LeakIX | the domain's subdomains | subdomains |

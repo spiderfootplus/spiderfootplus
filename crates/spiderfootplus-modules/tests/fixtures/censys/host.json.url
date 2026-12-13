@@ -1,0 +1,3 @@
+https://api.platform.censys.io/v3/global/asset/host/<ip>  (header Authorization: Bearer)
+Hand-written on 2026-12-14 from the service's documented answer format: a live answer needs a key.
+Re-record with your own key and trim to a few records.

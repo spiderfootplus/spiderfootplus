@@ -1,0 +1,20 @@
+{
+  "ip": "192.88.99.2",
+  "business_service_intelligence": {
+    "found": true,
+    "category": "public_dns",
+    "name": "Example Public DNS",
+    "description": "A public resolver.",
+    "explanation": "",
+    "last_updated": "2026-11-20T00:00:00Z",
+    "reference": "https://example.net/dns",
+    "trust_level": "1"
+  },
+  "internet_scanner_intelligence": {
+    "found": false,
+    "classification": ""
+  },
+  "request_metadata": {
+    "restricted_fields": []
+  }
+}

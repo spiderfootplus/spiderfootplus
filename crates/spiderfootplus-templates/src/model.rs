@@ -5,7 +5,8 @@
 //! request sends HTTP to the scan target (a list of `path`s, or whole
 //! requests written out under `raw`); a `dns` question asks for one record
 //! type at the host or a name under it; a `tcp` entry reads what an open
-//! port said when the port scan connected to it. `matchers` (and optional `extractors`) are
+//! port said when the port scan connected to it, and an `ssl` entry reads
+//! the certificate a host served. `matchers` (and optional `extractors`) are
 //! then applied to the answer. A template "fires" when its matchers pass.
 //! Severity maps to VULNERABILITY_CVE_* / VULNERABILITY_GENERAL events.
 //!
@@ -43,6 +44,23 @@ pub const TCP_BUILTINS: &[&str] = &["Host", "Hostname", "Port"];
 /// without a `part` reads it.
 pub const TCP_PARTS: &[&str] = &["banner", "data", "body", "raw", "all"];
 
+/// The placeholders an `ssl` entry has: the host the certificate was served
+/// for, the host with the port, and the port.
+pub const SSL_BUILTINS: &[&str] = &["Host", "Hostname", "Port"];
+
+/// The parts of a certificate as `tls_cert` reports it. A matcher without
+/// a `part` reads all of them, one `name: value` line each.
+pub const SSL_PARTS: &[&str] = &[
+    "subject",
+    "issuer",
+    "not_after",
+    "serial",
+    "certificate",
+    "body",
+    "raw",
+    "all",
+];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Template {
@@ -62,6 +80,10 @@ pub struct Template {
     /// entries. Nothing is sent to the port for them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tcp: Vec<TcpRequest>,
+    /// The certificate a host served, read by these entries. No connection
+    /// is opened for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ssl: Vec<SslRequest>,
     /// Stop after the first request block that fires.
     #[serde(default, rename = "stop-at-first-match")]
     pub stop_at_first_match: bool,
@@ -162,6 +184,18 @@ pub struct TcpRequest {
     /// The ports this entry reads. Empty: any port.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<u16>,
+    #[serde(default = "default_condition", rename = "matchers-condition")]
+    pub matchers_condition: String,
+    #[serde(default)]
+    pub matchers: Vec<Matcher>,
+    #[serde(default)]
+    pub extractors: Vec<Extractor>,
+}
+
+/// What to look for in the certificate a host served.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SslRequest {
     #[serde(default = "default_condition", rename = "matchers-condition")]
     pub matchers_condition: String,
     #[serde(default)]
@@ -522,47 +556,79 @@ pub fn check(t: &Template) -> Result<(), String> {
     for (i, r) in t.tcp.iter().enumerate() {
         check_tcp(r).map_err(|e| format!("tcp entry {}: {e}", i + 1))?;
     }
+    for (i, r) in t.ssl.iter().enumerate() {
+        check_read(
+            &r.matchers_condition,
+            &r.matchers,
+            &r.extractors,
+            "an ssl entry",
+            "a certificate",
+            SSL_PARTS,
+        )
+        .map_err(|e| format!("ssl entry {}: {e}", i + 1))?;
+    }
     Ok(())
 }
 
 /// A `tcp` entry: matchers and extractors over the banner of a port, and
 /// nothing a banner does not have.
 fn check_tcp(r: &TcpRequest) -> Result<(), String> {
-    and_or("matchers-condition", &r.matchers_condition)?;
     if r.ports.contains(&0) {
         return Err("port 0 is not a port".into());
     }
-    if r.matchers.is_empty() {
-        return Err("a tcp entry needs `matchers`".into());
+    check_read(
+        &r.matchers_condition,
+        &r.matchers,
+        &r.extractors,
+        "a tcp entry",
+        "a banner",
+        TCP_PARTS,
+    )
+}
+
+/// An entry that reads text the scan already holds (`what`: a banner, a
+/// certificate): it needs matchers, and may ask only for what such text
+/// has, which is the `parts` and no status, headers or JSON.
+fn check_read(
+    condition: &str,
+    matchers: &[Matcher],
+    extractors: &[Extractor],
+    entry: &str,
+    what: &str,
+    parts: &[&str],
+) -> Result<(), String> {
+    and_or("matchers-condition", condition)?;
+    if matchers.is_empty() {
+        return Err(format!("{entry} needs `matchers`"));
     }
-    let tcp_part = |part: &str| -> Result<(), String> {
+    let known = |part: &str| -> Result<(), String> {
         let p = part.trim().to_ascii_lowercase();
-        if TCP_PARTS.contains(&p.as_str()) {
+        if parts.contains(&p.as_str()) {
             Ok(())
         } else {
             Err(format!(
-                "part `{part}` is not a part of a banner ({})",
-                TCP_PARTS.join(", ")
+                "part `{part}` is not a part of {what} ({})",
+                parts.join(", ")
             ))
         }
     };
-    for (i, m) in r.matchers.iter().enumerate() {
+    for (i, m) in matchers.iter().enumerate() {
         let at = |e: String| format!("matcher {}: {e}", i + 1);
         check_matcher(m).map_err(at)?;
         if m.kind == MatcherKind::Status {
-            return Err(at("a banner has no status".into()));
+            return Err(at(format!("{what} has no status")));
         }
         if m.kind != MatcherKind::Dsl {
-            tcp_part(&m.part).map_err(at)?;
+            known(&m.part).map_err(at)?;
         }
     }
-    for (i, x) in r.extractors.iter().enumerate() {
+    for (i, x) in extractors.iter().enumerate() {
         let at = |e: String| format!("extractor {}: {e}", i + 1);
         check_extractor(x).map_err(at)?;
         match x.kind {
-            ExtractorKind::Kval => return Err(at("a banner has no headers".into())),
-            ExtractorKind::Json => return Err(at("a banner is not JSON".into())),
-            ExtractorKind::Regex => tcp_part(&x.part).map_err(at)?,
+            ExtractorKind::Kval => return Err(at(format!("{what} has no headers"))),
+            ExtractorKind::Json => return Err(at(format!("{what} is not JSON"))),
+            ExtractorKind::Regex => known(&x.part).map_err(at)?,
             ExtractorKind::Dsl => {}
         }
     }

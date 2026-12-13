@@ -1,0 +1,78 @@
+{
+  "ip": "192.88.99.1",
+  "business_service_intelligence": {
+    "found": false,
+    "category": "",
+    "name": "",
+    "description": "",
+    "explanation": "",
+    "last_updated": "",
+    "reference": "",
+    "trust_level": ""
+  },
+  "internet_scanner_intelligence": {
+    "found": true,
+    "classification": "malicious",
+    "first_seen": "2026-08-02",
+    "last_seen": "2026-12-01",
+    "last_seen_timestamp": "2026-12-01 04:12:09",
+    "actor": "unknown",
+    "spoofable": false,
+    "tor": false,
+    "vpn": false,
+    "vpn_service": "",
+    "cves": [
+      "CVE-2023-1389",
+      "CVE-2017-17215"
+    ],
+    "tags": [
+      {
+        "id": "6f2c1a",
+        "slug": "mirai",
+        "name": "Mirai",
+        "category": "worm",
+        "intention": "malicious",
+        "description": "Traffic that matches the Mirai botnet.",
+        "references": [],
+        "recommend_block": true,
+        "cves": [],
+        "created": "2020-04-07",
+        "updated_at": "2026-05-11T00:00:00Z"
+      },
+      {
+        "id": "9b0d44",
+        "slug": "telnet-bruteforcer",
+        "name": "Telnet Bruteforcer",
+        "category": "activity",
+        "intention": "malicious",
+        "description": "",
+        "references": [],
+        "recommend_block": true,
+        "cves": [],
+        "created": "2020-04-07",
+        "updated_at": "2026-05-11T00:00:00Z"
+      }
+    ],
+    "metadata": {
+      "asn": "AS64500",
+      "organization": "Example Hosting B.V.",
+      "source_country": "Netherlands",
+      "source_country_code": "NL",
+      "source_city": "Amsterdam",
+      "category": "hosting",
+      "os": "Linux",
+      "rdns": ""
+    },
+    "raw_data": {
+      "scan": [
+        {
+          "port": 23,
+          "protocol": "tcp"
+        }
+      ]
+    }
+  },
+  "request_metadata": {
+    "restricted_fields": []
+  }
+}

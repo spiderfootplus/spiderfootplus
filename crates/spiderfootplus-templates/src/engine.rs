@@ -128,6 +128,69 @@ pub fn run_tcp(tpl: &Template, address: &str, banner: &str) -> Vec<Hit> {
     hits
 }
 
+/// Apply a template's `ssl` entries to a certificate as `tls_cert` reports
+/// it (`SSL_CERTIFICATE_RAW`). Its `host:` line says where it was served;
+/// a certificate without one is not read. No connection is opened.
+pub fn run_ssl(tpl: &Template, certificate: &str) -> Vec<Hit> {
+    let cert = Certificate(certificate);
+    let Some(address) = cert.line("host").filter(|a| !a.is_empty()) else {
+        return Vec::new();
+    };
+    if tpl.ssl.is_empty() {
+        return Vec::new();
+    }
+    let (host, port) = match address.rsplit_once(':') {
+        Some((h, p)) if p.parse::<u16>().is_ok() => (h, p),
+        _ => (address, "443"),
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let mut vars: BTreeMap<String, String> = BTreeMap::from([
+        ("Host".to_string(), host.to_string()),
+        ("Hostname".to_string(), address.to_string()),
+        ("Port".to_string(), port.to_string()),
+    ]);
+    let nothing: [(usize, Certificate); 0] = [];
+    for name in variable_order(&tpl.variables).unwrap_or_default() {
+        let view = View {
+            vars: &vars,
+            answers: &nothing,
+        };
+        if let Some(value) = fill(&tpl.variables[name], &view) {
+            vars.insert(name.to_string(), value);
+        }
+    }
+    let answers = [(1, cert)];
+    let mut hits = Vec::new();
+    for req in &tpl.ssl {
+        let (reported, kept) = extract(
+            &req.extractors,
+            &View {
+                vars: &vars,
+                answers: &answers,
+            },
+        );
+        vars.extend(kept);
+        let view = View {
+            vars: &vars,
+            answers: &answers,
+        };
+        if let Some(matchers) = matches(&req.matchers, &req.matchers_condition, &view) {
+            hits.push(Hit {
+                template_id: tpl.id.clone(),
+                name: tpl.info.name.clone(),
+                severity: tpl.info.severity,
+                matched_url: format!("{address} (certificate)"),
+                extracted: reported,
+                matchers,
+            });
+            if tpl.stop_at_first_match {
+                break;
+            }
+        }
+    }
+    hits
+}
+
 pub async fn run_dns(tpl: &Template, host: &str, dns: &dyn Resolver) -> Vec<Hit> {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if tpl.dns.is_empty() || host.is_empty() || host.contains(char::is_whitespace) {
@@ -308,6 +371,31 @@ struct Banner<'a>(&'a str);
 impl Answer for Banner<'_> {
     fn fixed(&self, name: &str) -> Option<Cow<'_, str>> {
         TCP_PARTS.contains(&name).then_some(Cow::Borrowed(self.0))
+    }
+}
+
+/// A certificate as `tls_cert` reports it: one `name: value` line for each
+/// part.
+struct Certificate<'a>(&'a str);
+
+impl<'a> Certificate<'a> {
+    fn line(&self, name: &str) -> Option<&'a str> {
+        self.0
+            .lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
+            .map(str::trim)
+    }
+}
+
+impl Answer for Certificate<'_> {
+    fn fixed(&self, name: &str) -> Option<Cow<'_, str>> {
+        match name {
+            "certificate" | "body" | "raw" | "all" => Some(Cow::Borrowed(self.0)),
+            "subject" | "issuer" | "not_after" | "serial" => {
+                Some(Cow::Borrowed(self.line(name).unwrap_or("")))
+            }
+            _ => None,
+        }
     }
 }
 

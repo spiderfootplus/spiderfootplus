@@ -64,11 +64,11 @@ impl TemplateScan {
         Self {
             meta: module_meta! {
                 name: "template_scan",
-                summary: "Run template-driven vulnerability checks against web hosts, DNS names and port banners",
+                summary: "Run template-driven vulnerability checks against web hosts, DNS names, port banners and certificates",
                 categories: ["Crawling and Scanning"],
                 use_cases: [UseCase::Footprint, UseCase::Investigate],
                 flags: ["invasive", "slow"],
-                watched: ["LINKED_URL_INTERNAL", "INTERNET_NAME", "TCP_PORT_OPEN_BANNER"],
+                watched: ["LINKED_URL_INTERNAL", "INTERNET_NAME", "TCP_PORT_OPEN_BANNER", "SSL_CERTIFICATE_RAW"],
                 produced: ["VULNERABILITY_CVE_CRITICAL", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM", "VULNERABILITY_CVE_LOW", "VULNERABILITY_GENERAL"],
                 options: [("templatedir", "", "Directory of your own or imported templates to run on top of the built-in set")],
                 source: "Template checks"
@@ -192,6 +192,16 @@ impl Module for TemplateScan {
                     break;
                 }
                 for hit in spiderfootplus_templates::run_dns(tpl, &host, dns).await {
+                    self.report(hit, event, ctx).await;
+                }
+            }
+            return Ok(());
+        }
+        if event.event_type == "SSL_CERTIFICATE_RAW" {
+            // The certificate `tls_cert` fetched. The templates' `ssl`
+            // entries read it; no connection is opened here.
+            for tpl in templates.iter().filter(|t| !t.ssl.is_empty()) {
+                for hit in spiderfootplus_templates::run_ssl(tpl, &event.data) {
                     self.report(hit, event, ctx).await;
                 }
             }

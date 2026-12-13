@@ -7,6 +7,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Templates can read certificates. An `ssl` entry applies its matchers and
+  extractors to the certificate `tls_cert` fetched from a host: the parts
+  `subject`, `issuer`, `not_after` and `serial`, or all of them. No
+  connection is opened for it. `SSL_CERTIFICATE_RAW` gained a last line,
+  `host:`, naming the host and port the certificate was served on.
+- Three more sources are native modules that use your own key, so they no
+  longer need the Python bridge. `censys` reads the Censys Platform API's
+  host record for each address: open TCP and UDP ports, the banner each
+  service sent, software with versions and the operating system, without
+  sending the target a packet. `greynoise` asks GreyNoise's full IP lookup
+  (a paid key) what its sensors saw each address do, and reports an
+  address classified malicious or suspicious with its tags, the CVEs it
+  tried and the day it was last seen. `ipinfo` reports the country and
+  network of each address from IPinfo's free Lite lookup, or the city,
+  region and kind of address with `plan = core` and a paid token. Each
+  skips itself without a key (`spiderfootplus keys set <module>`). Their
+  answers were written from the services' documentation and have not been
+  checked against a live key; `spiderfootplus health` does that with yours.
 - Templates can read port banners. A `tcp` entry applies its matchers and
   extractors to what an open port said when the port scan connected to it
   (`TCP_PORT_OPEN_BANNER`), on the ports it names or on any port. Nothing

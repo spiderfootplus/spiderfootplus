@@ -894,3 +894,68 @@ tcp:
     assert_eq!(out[0].0, "VULNERABILITY_CVE_MEDIUM", "{out:#?}");
     assert!(out[0].1.contains("192.0.2.7:23 (banner)"), "{out:#?}");
 }
+
+/// A template's `ssl` entries read the certificate `tls_cert` reported.
+/// The module opens no connection for them.
+#[tokio::test]
+async fn template_scan_reads_a_certificate_with_a_templates_ssl_entries() {
+    let internal = spiderfootplus_templates::parse(
+        r#"id: internal-ca
+info:
+  name: Certificate from the internal CA
+  severity: low
+ssl:
+  - matchers:
+      - type: word
+        part: issuer
+        words: ["Example Internal CA"]
+"#,
+    )
+    .unwrap();
+    let mut templates = spiderfootplus_templates::bundled();
+    templates.push(internal);
+    let m = spiderfootplus_modules::templates::TemplateScan::new(templates);
+    assert!(m.meta().watched.iter().any(|t| t == "SSL_CERTIFICATE_RAW"));
+    let (c, mut rx) = ctx("template_scan", &[]).await;
+    let root = Event::root(c.scan_id, "example.org");
+    let on = |data: &str| {
+        Event::new(
+            c.scan_id,
+            "SSL_CERTIFICATE_RAW",
+            data,
+            "tls_cert",
+            Some(&root),
+        )
+    };
+    m.handle(
+        &on("subject: CN=vpn.example.org\nissuer: O=Example Corp, CN=Example Internal CA\nnot_after: 2027-02-01T09:30:00+00:00\nserial: 01:02\nhost: vpn.example.org:443"),
+        &c,
+    )
+    .await
+    .unwrap();
+    // The CA's name in the subject is not the issuer, and a certificate
+    // from a store written before the `host:` line is not read.
+    m.handle(
+        &on("subject: CN=Example Internal CA\nissuer: CN=R11\nnot_after: 2027-02-01T09:30:00+00:00\nserial: 03\nhost: ca.example.org:443"),
+        &c,
+    )
+    .await
+    .unwrap();
+    m.handle(
+        &on("subject: CN=old.example.org\nissuer: CN=Example Internal CA\nnot_after: 2027-02-01T09:30:00+00:00\nserial: 04"),
+        &c,
+    )
+    .await
+    .unwrap();
+    let out: Vec<(String, String)> = drain(&mut rx)
+        .await
+        .into_iter()
+        .map(|e| (e.event_type, e.data))
+        .collect();
+    assert_eq!(out.len(), 1, "{out:#?}");
+    assert_eq!(out[0].0, "VULNERABILITY_CVE_LOW", "{out:#?}");
+    assert!(
+        out[0].1.contains("vpn.example.org:443 (certificate)"),
+        "{out:#?}"
+    );
+}

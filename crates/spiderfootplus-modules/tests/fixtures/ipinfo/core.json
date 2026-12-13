@@ -1,0 +1,28 @@
+{
+  "ip": "192.88.99.1",
+  "hostname": "host.example.net",
+  "geo": {
+    "city": "Amsterdam",
+    "region": "North Holland",
+    "region_code": "NH",
+    "country": "Netherlands",
+    "country_code": "NL",
+    "continent": "Europe",
+    "continent_code": "EU",
+    "latitude": 52.374,
+    "longitude": 4.8897,
+    "timezone": "Europe/Amsterdam",
+    "postal_code": "1012"
+  },
+  "as": {
+    "asn": "AS64500",
+    "name": "Example Hosting B.V.",
+    "domain": "example.net",
+    "type": "hosting"
+  },
+  "is_anonymous": false,
+  "is_anycast": false,
+  "is_hosting": true,
+  "is_mobile": false,
+  "is_satellite": false
+}

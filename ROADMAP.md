@@ -24,7 +24,7 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
   data.
 
 **Collection**
-- 85 native modules: DNS (records, brute force, posture, passive DNS, PTR),
+- 88 native modules: DNS (records, brute force, posture, passive DNS, PTR),
   certificate transparency, HTTP probing and crawling, technology and WAF
   detection with versions and end-of-life checks, CVE lookup with KEV and
   EPSS, TLS, mail security, cloud buckets and ranges, takeover checks,
@@ -69,19 +69,19 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
 
 In this order:
 
-1. **More native ports of keyed sources.** Ten are native now. Censys,
-   IPinfo, GreyNoise (full API), Intelligence X, DNSDumpster,
-   BuiltWith and the rest still run through the Python bridge. Each port
+1. **More native ports of keyed sources.** Thirteen are native now. Intelligence X,
+   DNSDumpster, BuiltWith and the rest still run through the Python bridge. Each port
    removes the Python dependency for the people who use that source.
 2. **Benchmark results on more targets.** The comparison in
    `docs/benchmarks` is scripted (`scripts/benchmark/bench.py`); the page
    still reports one target.
 3. **More of the public template format.** DNS questions, `json`
-   extractors and `tcp` entries that read a port's banner are in. Not in:
-   `tcp` entries that send data and TLS entries (they open their own
-   sockets, so they belong in a module that `--strict` drops), importing
-   `tcp` templates from public sets, and templates that report on
-   extraction alone.
+   extractors, `tcp` entries that read a port's banner and `ssl` entries
+   that read a host's certificate are in. Not in: entries that open their
+   own sockets (`tcp` entries that send data, `ssl` entries that try TLS
+   versions or ciphers; they belong in a module that `--strict` drops),
+   importing `tcp` and `ssl` templates from public sets, and templates
+   that report on extraction alone.
 4. **The event types no native module produces yet.** 148 of the 187 are
    produced natively. Most of the rest have no source that still works
    without payment (defacement archives, paste sites, job titles, leaked
