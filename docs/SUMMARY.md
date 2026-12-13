@@ -6,6 +6,7 @@
 
 * [Installation](getting-started/installation.md)
 * [Quick start](getting-started/quickstart.md)
+* [Migrating from SpiderFoot](guides/migrating-from-spiderfoot.md)
 
 ## Using the CLI
 
@@ -37,6 +38,7 @@
 ## Benchmarks
 
 * [SpiderFoot and Spiderfootplus](benchmarks/spiderfoot.md)
+* [Compared with SpiderFoot](benchmarks/compared-with-spiderfoot.md)
 
 ## Reference
 

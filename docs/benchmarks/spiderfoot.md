@@ -73,12 +73,55 @@ only when a name has no IPv4 address. That is fixed in
 0.7.0. The table
 above is the run after the fix.
 
+## Three targets, 14 December 2026
+
+The same comparison, run by `bench.py` on three targets: the project's own
+site and two sites whose owners publish permission to scan them
+([pentest-ground.com](https://pentest-ground.com/), run by Pentest-Tools.com,
+and [ginandjuice.shop](https://ginandjuice.shop/about), run by PortSwigger).
+Passive use case, no API keys for either tool, the tools one after the other.
+Spiderfootplus is 0.12.0 plus five commits (`6e1d0b8`), a release build;
+SpiderFoot is `master` at `0f815a2` on Python 3.12, as above. The machine was
+not idle: compile jobs ran on it during parts of the run, so read the times
+as rough.
+
+| Target | Tool | Time | Hostnames under the target | Addresses | Events | About other sites | Malicious | Errors |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| spiderfootplus.com | SpiderFoot | 811 s | 1 | 4 | 636 | 495 | 10 | 340 log lines, 101 tracebacks, 33 export lines not valid JSON |
+| | Spiderfootplus | 29 s | 2 | 4 | 38 | 0 | 0 | 0 |
+| pentest-ground.com | SpiderFoot | 710 s | 7 | 2 | 314 | 144 | 10 | 290 log lines, 36 tracebacks, 1 export line not valid JSON |
+| | Spiderfootplus | 69 s | 11 | 7 | 296 | 37 | 0 | 12 in 3 modules |
+| ginandjuice.shop | SpiderFoot | 625 s | 1 | 2 | 318 | 131 | 7 | 364 log lines, 19 tracebacks, 2 export lines not valid JSON |
+| | Spiderfootplus | 91 s | 1 | 4 | 62 | 22 | 0 | 9 in 3 modules |
+
+What only one tool found:
+
+| Target | Hostnames only SpiderFoot | Hostnames only Spiderfootplus | Addresses only SpiderFoot | Addresses only Spiderfootplus |
+| --- | ---: | ---: | ---: | ---: |
+| spiderfootplus.com | 0 | 1 | 0 | 0 |
+| pentest-ground.com | 1 | 5 | 0 | 5 |
+| ginandjuice.shop | 0 | 0 | 0 | 2 |
+
+- **SpiderFoot took 10 to 14 minutes a target, Spiderfootplus 29 to 91
+  seconds.** Where SpiderFoot's time went was not profiled here either.
+- **Neither tool found everything.** On pentest-ground.com SpiderFoot found
+  `demo.pentest-ground.com`, which Spiderfootplus missed; Spiderfootplus
+  found five hostnames and five addresses SpiderFoot did not.
+- **Spiderfootplus was not error-free.** On the two outside targets
+  `archive_urls`, `ip_owner` and `whois` reported errors (12 and 9 in all).
+  The scans finished and said so in their summary.
+- **Findings.** Spiderfootplus graded what it saw: 178 findings on
+  pentest-ground.com, a deliberately vulnerable lab (exposed database ports,
+  known-exploited CVEs from InternetDB), 1 on ginandjuice.shop and 2 on
+  spiderfootplus.com. SpiderFoot's correlation results are not in its JSON
+  export and are not counted.
+
 ## Limits
 
-- **One target.** A small, Cloudflare-fronted site with no subdomains in
-  public data. A large organisation, a self-hosted target or a different use
-  case (footprint, investigate) would give different numbers. The comparison
-  is worth repeating on several targets.
+- **Few targets.** One small site in the first run, three in the second,
+  two of them test labs. A large organisation or a different use case
+  (footprint, investigate) would give different numbers. The comparison is
+  worth repeating on more targets.
 - **Different module sets.** Each tool's passive use case runs its own
   modules, so this compares the tools as shipped, not like for like per data
   source.

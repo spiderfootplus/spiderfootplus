@@ -567,6 +567,10 @@ impl Drop for PendingGuard {
 /// Times a batch of events is written before the scan gives up.
 const FLUSH_ATTEMPTS: u32 = 4;
 /// The wait before the second attempt; each later wait is four times longer.
+/// How often events waiting in memory are written to the store. A scan's end
+/// does not wait for this tick. In tests it is long, so a test can tell "ended
+/// at once" from "ended on the tick" with seconds to spare, not milliseconds.
+const FLUSH_TICK: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 500 });
 const FLUSH_RETRY_WAIT: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 250 });
 
 /// What an event waiting in memory is counted as, on top of its data.
@@ -982,7 +986,7 @@ impl Run {
             });
         }
 
-        let mut flush = tokio::time::interval(Duration::from_millis(500));
+        let mut flush = tokio::time::interval(FLUSH_TICK);
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let limit = self.cfg.max_scan_secs;
         let time_up = async {
@@ -1872,9 +1876,10 @@ mod tests {
     #[tokio::test]
     async fn a_small_scan_ends_without_waiting_for_the_flush_tick() {
         let (_, _, took) = run_two(GlobalConfig::default(), 1, 1).await;
-        // One 100ms lookup; the old engine only noticed it was done on a
-        // 500ms tick.
-        assert!(took < Duration::from_millis(450), "took {took:?}");
+        // One 100ms lookup. An engine that only noticed it was done on the
+        // flush tick would take FLUSH_TICK (10s in tests); half of that leaves
+        // a loaded machine seconds of slack.
+        assert!(took < FLUSH_TICK / 2, "took {took:?}");
     }
 
     #[tokio::test]

@@ -16,6 +16,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   returned, and `GET /api/server` names an operator's token as `operator`.
   Both SDKs take the role (`create_token(name, role="operator")`,
   `createToken(name, "operator")`).
+- `spiderfootplus import spiderfoot [spiderfoot.db]` brings stored scans over
+  from SpiderFoot: each scan's events, the links between them, their times
+  and the false-positive marks. Findings are worked out again by the rules
+  here. `--keys` also stores the API keys SpiderFoot had saved, without
+  overwriting a key already stored; `--list` shows what the file holds.
+  SpiderFoot's file is only read.
+- Docs: a guide for moving from SpiderFoot, a page comparing the two, and
+  the benchmark repeated on three targets.
 - Deploying the server is one step. The Docker image starts the web UI and
   API when it is given no command, and keeps everything in `/data`: the
   scan database, the API keys and the sign-in token. `compose.yaml` runs it
@@ -58,6 +66,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `SPIDERFOOTPLUS_API_KEY_<MODULE>` counted as a key.
 
 ### Fixed
+- `scan` and `resume` on a terminal: a module's set-up warning ("skipped:
+  no API key set") could print as the scan started, where the live panel
+  then drew over it. It now waits with the other log lines and is shown
+  once the panel is gone.
 - A sign-in token with characters such as `+`, `/` or `=` (the secrets a
   hosting platform generates are base64) was refused on a scan's live
   stream, so a running scan's page did not update, and the sign-in link

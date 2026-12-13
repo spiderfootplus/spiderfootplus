@@ -36,6 +36,8 @@ pub(crate) async fn run_local_scan(
     let tgt_value = target.value.clone();
     let kind_str = format!("{:?}", target.kind).to_lowercase();
     let started = std::time::Instant::now();
+    // Module set-up warnings come as the scan starts, before the panel draws.
+    let _hold = ui::live_panel_wanted(output, stream).then(ui::LogHold::start);
     let handle = scanner
         .start(ScanRequest {
             name,
@@ -95,7 +97,7 @@ pub(crate) async fn drive_scan(
     // -q on a terminal: nothing while the scan runs, then the findings and
     // the one-line result.
     let silent = quiet && ui::fancy() && output == "tab" && !stream;
-    let live = ui::fancy() && output == "tab" && !stream && !quiet;
+    let live = ui::live_panel_wanted(output, stream);
     let status = if silent {
         handle.wait().await
     } else if live {

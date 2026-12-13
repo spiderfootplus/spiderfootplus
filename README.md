@@ -19,6 +19,10 @@ One binary. Terminal, web UI, REST API and an MCP server share the same engine
 and the same contract.
 
 <p>
+  <img src="assets/demo/scan.gif" width="99%" alt="A terminal recording: spiderfootplus scan spiderfootplus.com -p passive shows a live progress panel, then a summary and findings; spiderfootplus dossier last then prints the domain's registrar, addresses, reputation, subdomains and two findings">
+</p>
+
+<p>
   <img src="assets/screenshots/overview.png" width="49%" alt="The web UI's overview of a scan: posture grade, counts of what was found and the top findings">
   <img src="assets/screenshots/graph.png" width="49%" alt="The web UI's relationship graph of a scan, with a filter for each event type">
 </p>
@@ -186,6 +190,7 @@ spiderfootplus show <scan-id>                             # status, type counts,
 spiderfootplus tui                                        # full-screen: scans, findings, events, changes
 spiderfootplus diff <old-id> <new-id>                     # compare two scans of a target
 spiderfootplus prune --older-than 90d                     # delete old scans, shrink the database
+spiderfootplus import spiderfoot --keys                   # bring scans and API keys over from SpiderFoot
 spiderfootplus summarize                                  # executive brief by Claude (your own key)
 spiderfootplus watch example.com --every 6h               # re-scan on a schedule, alert on change
 spiderfootplus rules                                      # list correlation rules
@@ -241,7 +246,8 @@ alongside a page for every [module](https://spiderfootplus.com/modules),
 [template](https://spiderfootplus.com/templates) and
 [correlation rule](https://spiderfootplus.com/rules).
 The full docs live in [`docs/`](docs/README.md): [installation](docs/getting-started/installation.md),
-[quick start](docs/getting-started/quickstart.md), the [CLI reference](docs/cli/reference.md),
+[quick start](docs/getting-started/quickstart.md),
+[migrating from SpiderFoot](docs/guides/migrating-from-spiderfoot.md), the [CLI reference](docs/cli/reference.md),
 [architecture](docs/concepts/architecture.md), and guides for
 [adding an integration](docs/guides/add-an-integration.md),
 [writing a template](docs/guides/writing-a-template.md) and

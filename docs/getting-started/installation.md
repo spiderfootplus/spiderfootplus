@@ -22,6 +22,21 @@ irm https://github.com/spiderfootplus/spiderfootplus/releases/latest/download/in
 Set `SPIDERFOOTPLUS_VERSION=v0.5.0` to install a specific release, or
 `SPIDERFOOTPLUS_INSTALL_DIR` to choose the folder.
 
+### Check a download yourself
+
+Release archives from v0.12.0 on carry a build-provenance attestation: a
+signed record, kept by GitHub, that the file was built by this repository's
+release workflow from the tagged commit. With the
+[GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify spiderfootplus-x86_64-unknown-linux-gnu.tar.gz --repo spiderfootplus/spiderfootplus
+```
+
+Without it, compute the archive's SHA-256 (`sha256sum`, `shasum -a 256`, or
+`Get-FileHash` in PowerShell) and compare it with the line for that file in
+the release's `SHA256SUMS`.
+
 ## Homebrew (macOS, Linux)
 
 ```sh

@@ -120,6 +120,33 @@ pub(crate) enum McpAction {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum ImportSource {
+    /// Copy the scans of a SpiderFoot database (spiderfoot.db) into this
+    /// one, with their events, links and false-positive marks, and work out
+    /// findings for them. The file is only read. A scan imported before is
+    /// left alone.
+    Spiderfoot {
+        /// The SpiderFoot database. Default: ~/.spiderfoot/spiderfoot.db
+        path: Option<PathBuf>,
+        /// Import only this scan: SpiderFoot's scan ID or the scan's name (repeatable).
+        #[arg(long = "scan", value_name = "ID|NAME")]
+        scans: Vec<String>,
+        /// Also copy the API keys saved in SpiderFoot's settings into the
+        /// encrypted key store. A module that already has a key here keeps it.
+        #[arg(long)]
+        keys: bool,
+        /// Leave the scans; with --keys, bring only the keys.
+        #[arg(long, requires = "keys")]
+        no_scans: bool,
+        /// Show the scans and the names of the saved keys, and import nothing.
+        #[arg(long)]
+        list: bool,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum KeysAction {
     /// Store a key for a module (prompts with hidden input if the value is omitted).
     Set {
@@ -531,6 +558,16 @@ does the same on a schedule.")]
         /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the
         /// full id, or a target you scanned (its newest scan).
         scan_id: String,
+    },
+    /// Bring scans and saved API keys in from another tool's database.
+    #[command(after_help = "Examples:
+  spiderfootplus import spiderfoot --list          # what the file holds; imports nothing
+  spiderfootplus import spiderfoot                 # every scan in ~/.spiderfoot/spiderfoot.db
+  spiderfootplus import spiderfoot old.db --keys   # scans, and the saved API keys
+  spiderfootplus import spiderfoot --scan A1B2C3D4 # one scan, by SpiderFoot's ID or name")]
+    Import {
+        #[command(subcommand)]
+        source: ImportSource,
     },
     /// Export a stored scan as json, csv, gexf or sarif.
     #[command(after_help = "Examples:

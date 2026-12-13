@@ -527,6 +527,17 @@ impl Store {
         Ok(())
     }
 
+    /// Set the modules recorded for a scan, for one whose modules are known
+    /// only once its events are in, such as an imported scan.
+    pub async fn set_modules(&self, id: Uuid, modules: &[String]) -> anyhow::Result<()> {
+        db::query("UPDATE scan SET modules = ? WHERE id = ?")
+            .bind(serde_json::to_string(modules)?)
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Record that the scan's process is alive. See [`HEARTBEAT_EVERY`].
     pub async fn heartbeat(&self, id: Uuid) -> anyhow::Result<()> {
         db::query("UPDATE scan SET heartbeat = ? WHERE id = ?")
