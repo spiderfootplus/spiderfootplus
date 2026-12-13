@@ -47,6 +47,8 @@ out. The [changelog](CHANGELOG.md) has the detail of each release.
 **Interfaces**
 - CLI with reports (HTML, PDF, Markdown), diff, dossier, `watch` for
   recurring scans with alerts, profiles and scope rules.
+- A full-screen terminal interface (`tui`): scans, findings, events and a
+  scan as it runs, on the local database or read-only on a server.
 - REST API with bearer tokens (named, read-only or full), an OpenAPI
   document and a live event stream.
 - Web UI: live scans, grade, findings with evidence, event table,
@@ -74,12 +76,29 @@ In this order:
 2. **Benchmark results on more targets.** The comparison in
    `docs/benchmarks` is scripted (`scripts/benchmark/bench.py`); the page
    still reports one target.
-3. **More of the public template format.** Other protocols (DNS, TLS, TCP),
-   `json` extractors and templates that report on extraction alone.
+3. **More of the public template format.** DNS questions and `json`
+   extractors are in. TLS and TCP are not: they open their own sockets, so
+   they belong in a module that `--strict` drops. Templates that report on
+   extraction alone are not in either.
 4. **The event types no native module produces yet.** 148 of the 187 are
    produced natively. Most of the rest have no source that still works
    without payment (defacement archives, paste sites, job titles, leaked
    password hashes).
+
+## Before 1.0
+
+A 1.0 is a promise that three things stop changing under the people who
+build on them. None of them is frozen yet:
+
+- **The event taxonomy** (`data/event_types.json`): a type is not renamed
+  or removed, and what it holds does not change, without a major version.
+- **The configuration file and the environment variables**: a key keeps
+  its name and its meaning; a new key has a default that changes nothing.
+- **The REST API** (`openapi.yaml`) and the JSON the CLI prints with
+  `--json`: fields are added, not renamed or removed.
+
+Also before 1.0: the packages that are generated but not yet submitted
+(winget, the AUR), and benchmark results on more than one target.
 
 ## Later
 
