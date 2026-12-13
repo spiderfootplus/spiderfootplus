@@ -7,7 +7,7 @@ runs a container).
 
 The Docker image `ghcr.io/spiderfootplus/spiderfootplus` starts the server
 when it is given no command, so there is little to set up beyond where the
-data goes. This needs a release newer than 0.14.0; before that the image only
+data goes. This needs release 0.15.0 or newer; before that the image only
 ran commands.
 
 To keep scan results online without running a server at all, see
