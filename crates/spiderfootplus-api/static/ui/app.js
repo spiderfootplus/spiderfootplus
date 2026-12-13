@@ -1,7 +1,7 @@
 // App shell: routing, the scan list, the new-scan page and settings.
 import {
   $, $$, html, raw, mount, api, toast, ago, when, fmt, modules, forget, debounce,
-  token, setToken, isLive, confirmDialog, announce, loadServer, caller, readOnly, READ_ONLY, roNote,
+  token, setToken, isLive, confirmDialog, announce, loadServer, caller, readOnly, noSettings, whyNot, READ_ONLY, roNote,
 } from "./lib.js";
 import { scanPage, leaveScan } from "./scan.js";
 import { monitorsPage, leaveMonitors } from "./monitors.js";
@@ -580,7 +580,7 @@ const flagHelp = {
 
 async function settingsPage(section) {
   document.title = "Settings · Spiderfootplus";
-  const ro = readOnly();
+  const ro = noSettings();
   mount(
     main,
     html`<div class="page settings">
@@ -600,7 +600,7 @@ async function settingsPage(section) {
       </section>
       <section id="sec-tokens" tabindex="-1">
         <h2>Access tokens</h2>
-        <p>Named tokens for people and tools that should not hold the server's own token. Each can be revoked on its own, and a read-only one cannot start, change or delete anything.</p>
+        <p>Named tokens for people and tools that should not hold the server's own token. Each has a role and can be revoked on its own.</p>
         <div id="tokens"></div>
       </section>
       <section id="sec-keys" tabindex="-1">
@@ -611,7 +611,7 @@ async function settingsPage(section) {
       <section id="sec-health" tabindex="-1">
         <h2>Data source health</h2>
         <p>Checks that each module's outside data source still answers, by running every module once on a known-good input (the same check as <code>spiderfootplus health</code>). It takes a minute or two. Failing sources are flagged when you pick modules for a scan.</p>
-        <div class="row"><button class="btn" id="health-run" type="button" ${raw(ro ? "disabled" : "")} title="${ro ? READ_ONLY : ""}">Check now</button>${ro ? roNote("cannot start a check") : ""}<span class="muted" id="health-state"></span></div>
+        <div class="row"><button class="btn" id="health-run" type="button" ${raw(ro ? "disabled" : "")} title="${ro ? whyNot() : ""}">Check now</button>${ro ? roNote("cannot start a check") : ""}<span class="muted" id="health-state"></span></div>
         <div class="panel" id="health" style="margin-top:12px"></div>
       </section>
       <section>
@@ -682,7 +682,7 @@ async function loadHealth() {
     return;
   }
   const btn = $("#health-run");
-  btn.disabled = h.running || readOnly();
+  btn.disabled = h.running || noSettings();
   const r = h.report;
   // checked_at is kept across restarts (and set by `spiderfootplus health`).
   const at = h.checked_at || r?.checked_at;
@@ -721,7 +721,7 @@ async function loadKeys() {
     return;
   }
   rows.sort((a, b) => a.module.localeCompare(b.module));
-  const ro = readOnly();
+  const ro = noSettings();
   mount(
     box,
     html`${ro ? html`<div class="ph">${roNote("keys cannot be set or removed")}</div>` : ""}

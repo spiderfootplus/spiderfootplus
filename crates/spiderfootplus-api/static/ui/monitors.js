@@ -1,6 +1,6 @@
 // Monitoring: targets the server re-scans on a schedule, with change alerts.
 import {
-  $, $$, html, raw, mount, api, toast, ago, when, duration, confirmDialog, showModal, readOnly, roNote,
+  $, $$, html, raw, mount, api, toast, ago, when, duration, confirmDialog, showModal, noSettings, roNote,
 } from "./lib.js";
 
 const EVERY = [
@@ -48,7 +48,7 @@ export function leaveMonitors() {
 
 export async function monitorsPage(main) {
   document.title = "Monitoring · Spiderfootplus";
-  const ro = readOnly();
+  const ro = noSettings();
   mount(
     main,
     html`<div class="page">
@@ -120,7 +120,7 @@ async function load({ focus } = {}) {
     return;
   }
   if (!$("#mon-list")) return;
-  const rw = !readOnly();
+  const rw = !noSettings();
   if (!list.length) {
     mount(box, html`<div class="empty"><b>No monitors yet</b>${rw ? html`Create one above, or run <code>spiderfootplus watch example.com --every 1d</code> from a terminal.` : "Whoever runs this server has not set any up."}</div>`);
   } else {

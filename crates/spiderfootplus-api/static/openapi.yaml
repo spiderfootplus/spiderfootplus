@@ -22,7 +22,14 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         prefix: { type: string, description: The token's first characters, to tell tokens apart }
-        read_only: { type: boolean }
+        role:
+          type: string
+          enum: [read_only, operator, full]
+          description: >-
+            What the token may do. read_only: look at scans, events and
+            reports. operator: also start, pause, stop and delete scans and
+            mark false positives. full: everything but managing tokens.
+        read_only: { type: boolean, description: Whether the role is read_only }
         created: { type: string, format: date-time }
         last_used: { type: string, format: date-time, nullable: true }
     Error:
@@ -334,13 +341,13 @@ paths:
                   auth: { type: string, enum: [token, "off"] }
                   caller:
                     type: string
-                    enum: [admin, full, read_only, open]
+                    enum: [admin, full, operator, read_only, open]
                     description: >-
                       Who is asking: the server's own token (admin), a named
-                      full-access or read-only token, or anyone (open, when the
+                      full-access, operator or read-only token, or anyone (open, when the
                       server runs with --no-auth). A client uses it to hide
                       what the caller may not do.
-                  tokens: { type: object, properties: { total: { type: integer }, read_only: { type: integer } } }
+                  tokens: { type: object, properties: { total: { type: integer }, read_only: { type: integer }, operator: { type: integer } } }
                   database: { type: string, description: Path of the SQLite database }
                   proxy: { type: string, nullable: true, description: The proxy, with any user name and password shown as *** }
                   modules: { type: integer }
@@ -365,7 +372,11 @@ paths:
       summary: Make a named token; the answer holds the token, once
       description: >-
         Read-only tokens (the default) can read scans, events and reports but
-        not start, change or delete anything. Needs the server's own token.
+        not start, change or delete anything. An operator's token can also
+        start, pause, stop and delete scans and mark false positives; a
+        request for anything else that changes the server gets 403. A full
+        token can do everything but manage tokens. Needs the server's own
+        token.
       requestBody:
         required: true
         content:
@@ -375,7 +386,8 @@ paths:
               required: [name]
               properties:
                 name: { type: string, maxLength: 60 }
-                read_only: { type: boolean, default: true }
+                role: { type: string, enum: [read_only, operator, full], default: read_only }
+                read_only: { type: boolean, description: "The older way to choose between read_only and full; role wins" }
       responses:
         "201":
           description: Made

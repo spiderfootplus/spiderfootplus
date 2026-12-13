@@ -118,7 +118,7 @@ export async function download(path, filename) {
 
 // ---- who is asking ----------------------------------------------------------
 // GET /api/server says what the server runs with and who the token belongs
-// to: "admin" (the server's own token), "full" or "read_only" (a named
+// to: "admin" (the server's own token), "full", "operator" or "read_only" (a named
 // token), or "open" (--no-auth). Pages hide what the caller may not do; the
 // server refuses it either way.
 
@@ -137,10 +137,17 @@ export const serverInfo = () => server;
 export const caller = () => server?.caller || null;
 export const readOnly = () => caller() === "read_only";
 export const READ_ONLY = "This token is read-only: it can look at scans but not start, change or delete anything.";
+/** An operator's token runs scans; the server's settings are not its to change. */
+export const operator = () => caller() === "operator";
+export const OPERATOR = "This token is an operator's: it can run scans, but not change API keys, monitors or other settings of the server.";
+/** The caller may look at the server's settings and not change them. */
+export const noSettings = () => readOnly() || operator();
+/** Why, for a tooltip. */
+export const whyNot = () => (operator() ? OPERATOR : READ_ONLY);
 
-/** A small note that stands in for write actions a read-only token cannot use. */
+/** A small note that stands in for write actions the caller's token cannot use. */
 export const roNote = (what = "view only") =>
-  html`<span class="tag ro" title="${READ_ONLY}">Read-only · ${what}</span>`;
+  html`<span class="tag ro" title="${whyNot()}">${operator() ? "Operator" : "Read-only"} · ${what}</span>`;
 
 // ---- cached reference data --------------------------------------------------
 

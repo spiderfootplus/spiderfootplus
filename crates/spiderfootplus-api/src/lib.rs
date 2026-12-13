@@ -4,7 +4,7 @@
 //! Auth: a bearer token is required on every /api route unless the server
 //! was started with `--no-auth`. The server's own token is generated on first
 //! start and printed, or set with SPIDERFOOTPLUS_API_TOKEN; named tokens,
-//! optionally read-only, are made on the Settings page (`/api/tokens`).
+//! each with a role (read-only, operator or full), are made on the Settings page (`/api/tokens`).
 //! Outside /api there is the web UI and `/healthz`, which need no token and
 //! tell nothing.
 
@@ -178,9 +178,7 @@ async fn identify(
     let caller = match presented.as_deref() {
         Some(t) if admin::same_secret(t, own) => Some(Caller::Admin),
         Some(t) if t.starts_with("sfpt_") => match st.scanner.store.find_api_token(t).await {
-            Ok(Some(rec)) => Some(Caller::Named {
-                read_only: rec.read_only,
-            }),
+            Ok(Some(rec)) => Some(Caller::Named { role: rec.role }),
             _ => None,
         },
         _ => None,
@@ -188,13 +186,9 @@ async fn identify(
     let Some(caller) = caller else {
         return Err((StatusCode::UNAUTHORIZED, "missing or invalid bearer token"));
     };
-    let reads = matches!(*method, axum::http::Method::GET | axum::http::Method::HEAD);
-    if caller == (Caller::Named { read_only: true }) && !reads {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "this token is read-only; it can look at scans but not start, change or delete anything",
-        ));
-    }
+    caller
+        .may(method, uri.path())
+        .map_err(|why| (StatusCode::FORBIDDEN, why))?;
     Ok(caller)
 }
 
@@ -1323,6 +1317,7 @@ async fn stop_scans(scanner: &Scanner) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spiderfootplus_core::store::TokenRole;
     use spiderfootplus_core::{GlobalConfig, ModuleRegistry, Store};
 
     // axum validates route paths when they are registered and panics on an
@@ -1358,13 +1353,13 @@ mod tests {
         let (ro, _) = st
             .scanner
             .store
-            .create_api_token("viewer", true)
+            .create_api_token("viewer", TokenRole::ReadOnly)
             .await
             .unwrap();
         let (rw, _) = st
             .scanner
             .store
-            .create_api_token("ci", false)
+            .create_api_token("ci", TokenRole::Full)
             .await
             .unwrap();
         let scans: Uri = "/scans".parse().unwrap();
@@ -1383,7 +1378,9 @@ mod tests {
         );
         assert_eq!(
             who(bearer(&ro), Method::GET).await,
-            Ok(Caller::Named { read_only: true })
+            Ok(Caller::Named {
+                role: TokenRole::ReadOnly
+            })
         );
         // A read-only token cannot start, change or delete anything.
         assert_eq!(
@@ -1396,7 +1393,9 @@ mod tests {
         );
         assert_eq!(
             who(bearer(&rw), Method::POST).await,
-            Ok(Caller::Named { read_only: false })
+            Ok(Caller::Named {
+                role: TokenRole::Full
+            })
         );
         assert_eq!(
             who(bearer("own-tokeX"), Method::GET).await,

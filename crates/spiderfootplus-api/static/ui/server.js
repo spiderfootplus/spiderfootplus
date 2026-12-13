@@ -5,9 +5,14 @@ import {
 } from "./lib.js";
 
 /** How the Server panel and the sign-in line name each kind of caller. */
+/** What a named token may do, as the tokens table and the new-token dialog say it. */
+const ROLE_WORDS = { read_only: "Read-only", operator: "Operator", full: "Full access" };
+const roleOf = (t) => t.role || (t.read_only ? "read_only" : "full");
+
 export const CALLER_WORDS = {
   admin: "the server's own token",
   full: "a full-access token",
+  operator: "an operator's token",
   read_only: "a read-only token",
   open: "no token (the server runs with --no-auth)",
 };
@@ -63,7 +68,7 @@ export async function loadTokens() {
     );
     return;
   }
-  if (who === "full" || who === "read_only") {
+  if (who === "full" || who === "operator" || who === "read_only") {
     mount(
       box,
       html`<div class="banner">You are signed in with a named token. Only the server's own token (the one <code>spiderfootplus serve</code> prints) can make or revoke tokens.</div>`
@@ -89,10 +94,15 @@ export async function loadTokens() {
         <div class="row" style="align-items:flex-end">
           <label class="field grow" style="min-width:200px"><span>Name</span>
             <input class="input" name="name" required maxlength="60" placeholder="ci, dashboard, alice" spellcheck="false"></label>
-          <label class="consent tok-ro"><input type="checkbox" name="read_only" checked aria-describedby="tok-access-help"><span>Read-only</span></label>
+          <label class="field"><span>Role</span>
+            <select class="input" name="role" aria-describedby="tok-access-help">
+              <option value="read_only" selected>Read-only</option>
+              <option value="operator">Operator</option>
+              <option value="full">Full access</option>
+            </select></label>
           <button class="btn primary">Make token</button>
         </div>
-        <p class="faint tok-help" id="tok-access-help">Read-only tokens can look at scans, findings, events and exports. Full access can also start, stop and delete scans, set API keys and change monitors. Neither can manage tokens.</p>
+        <p class="faint tok-help" id="tok-access-help">Read-only tokens can look at scans, findings, events and exports. An operator can also start, pause, stop and delete scans and mark false positives. Full access can also set API keys, change monitors, run health checks and push scans to the Cloud. None of them can manage tokens.</p>
       </form></div>
       <div class="panel" style="margin-top:12px">${
         list.length
@@ -101,7 +111,7 @@ export async function loadTokens() {
               (t) => html`<tr class="keyrow" data-id="${t.id}">
                 <td><b>${t.name}</b></td>
                 <td><code>${t.prefix}…</code></td>
-                <td>${t.read_only ? "Read-only" : "Full access"}</td>
+                <td>${ROLE_WORDS[roleOf(t)] || roleOf(t)}</td>
                 <td title="${when(t.created)}">${ago(t.created)}</td>
                 <td title="${when(t.last_used)}">${t.last_used ? ago(t.last_used) : html`<span class="faint">never</span>`}</td>
                 <td class="num"><button class="btn sm danger" type="button" data-revoke aria-label="Revoke ${t.name}">Revoke</button></td>
@@ -113,7 +123,7 @@ export async function loadTokens() {
   $("#tok-new").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    const body = { name: String(f.get("name") || "").trim(), read_only: f.get("read_only") === "on" };
+    const body = { name: String(f.get("name") || "").trim(), role: String(f.get("role") || "read_only") };
     const btn = $("button", e.target);
     btn.disabled = true;
     try {
@@ -159,7 +169,7 @@ function showToken(t, opener) {
     html`<form method="dialog">
       <h2>Token for ${t.name}</h2>
       <p><b class="c-MEDIUM">Copy it now: it is not shown again.</b> The server keeps only a hash of it. If it is lost, revoke it and make another.</p>
-      <label class="field-label" for="tok-value">${t.read_only ? "Read-only token" : "Full-access token"}</label>
+      <label class="field-label" for="tok-value">${ROLE_WORDS[roleOf(t)] || roleOf(t)} token</label>
       <div class="row"><input class="input grow tok-value" id="tok-value" readonly value="${t.token}" spellcheck="false" autocomplete="off">
         <button type="button" class="btn" data-copy>Copy</button></div>
       <h3 style="margin:16px 0 6px">Use it</h3>

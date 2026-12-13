@@ -21,6 +21,7 @@ import type {
   MonitorRun,
   MonitorSpec,
   NewApiToken,
+  TokenRole,
   NewScan,
   PushResult,
   Rule,
@@ -223,11 +224,14 @@ export class Client {
   }
   /**
    * Make a named token for someone else; the answer holds the token, once.
-   * Read-only tokens can look at scans but not start, change or delete
-   * anything. Needs the server's own token.
+   * Read-only tokens (the default) can look at scans but not start, change
+   * or delete anything; an `operator` can also run scans; `full` can do
+   * everything but manage tokens. `true` and `false` still mean read-only
+   * and full. Needs the server's own token.
    */
-  createToken(name: string, readOnly = true): Promise<NewApiToken> {
-    return this.call("POST", "/api/tokens", { body: { name, read_only: readOnly } });
+  createToken(name: string, role: TokenRole | boolean = "read_only"): Promise<NewApiToken> {
+    const body = typeof role === "boolean" ? { name, read_only: role } : { name, role };
+    return this.call("POST", "/api/tokens", { body });
   }
   /** Revoke a named token; it stops working at once. */
   deleteToken(id: string): Promise<void> {

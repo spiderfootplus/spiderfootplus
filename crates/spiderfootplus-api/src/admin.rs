@@ -9,6 +9,7 @@ use axum::{
     Extension, Json,
 };
 use serde::Deserialize;
+use spiderfootplus_core::store::TokenRole;
 use uuid::Uuid;
 
 /// Who is calling, as the auth layer worked it out.
@@ -19,18 +20,49 @@ pub enum Caller {
     /// The server's own token (printed by `serve`).
     Admin,
     /// A named token made on the Settings page.
-    Named { read_only: bool },
+    Named { role: TokenRole },
 }
 
 impl Caller {
     /// How `GET /api/server` names the caller, so a client can tell what it
-    /// may do: `admin`, `full`, `read_only` or `open`.
+    /// may do: `admin`, `full`, `operator`, `read_only` or `open`.
     pub fn as_str(self) -> &'static str {
         match self {
             Caller::Open => "open",
             Caller::Admin => "admin",
-            Caller::Named { read_only: false } => "full",
-            Caller::Named { read_only: true } => "read_only",
+            Caller::Named { role } => role.as_str(),
+        }
+    }
+
+    /// Whether this caller may make a request with `method` to `path` (with
+    /// or without the `/api` it is served under). The server's own token,
+    /// a full token and an open server may do anything here; managing
+    /// tokens is checked where it happens.
+    pub fn may(self, method: &axum::http::Method, path: &str) -> Result<(), &'static str> {
+        use axum::http::Method;
+        let Caller::Named { role } = self else {
+            return Ok(());
+        };
+        if role == TokenRole::Full || matches!(*method, Method::GET | Method::HEAD) {
+            return Ok(());
+        }
+        if role == TokenRole::ReadOnly {
+            return Err("this token is read-only; it can look at scans but not start, change or delete anything");
+        }
+        // An operator runs scans and nothing else.
+        let path = path.strip_prefix("/api").unwrap_or(path);
+        let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+        let ok = match parts.as_slice() {
+            ["scans"] => *method == Method::POST,
+            ["scans", _] => *method == Method::DELETE,
+            ["scans", _, "false-positives"] => *method == Method::PUT,
+            ["scans", _, "stop" | "pause" | "resume"] => *method == Method::POST,
+            _ => false,
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err("this token is an operator's: it can run scans, but not change API keys, monitors or other settings of the server")
         }
     }
 }
@@ -79,7 +111,8 @@ pub(crate) async fn server_info(
         "caller": caller.as_str(),
         "tokens": {
             "total": tokens.len(),
-            "read_only": tokens.iter().filter(|t| t.read_only).count(),
+            "read_only": tokens.iter().filter(|t| t.role == TokenRole::ReadOnly).count(),
+            "operator": tokens.iter().filter(|t| t.role == TokenRole::Operator).count(),
         },
         "database": spiderfootplus_core::store::database_label(&s.cfg.database),
         "proxy": s.cfg.proxy.as_deref().map(masked_proxy),
@@ -130,16 +163,16 @@ pub(crate) async fn list_tokens(
 #[derive(Deserialize)]
 pub(crate) struct NewToken {
     name: String,
-    /// Read-only unless asked otherwise: the safer default for a shared token.
-    #[serde(default = "read_only_default")]
-    read_only: bool,
+    /// `read_only`, `operator` or `full`. Read-only unless asked otherwise:
+    /// the safer default for a shared token.
+    #[serde(default)]
+    role: Option<String>,
+    /// The older way to choose between `read_only` and `full`; `role` wins.
+    #[serde(default)]
+    read_only: Option<bool>,
 }
 
-fn read_only_default() -> bool {
-    true
-}
-
-/// POST /api/tokens {name, read_only}: the token is in the answer, once.
+/// POST /api/tokens {name, role}: the token is in the answer, once.
 pub(crate) async fn create_token(
     State(st): State<AppState>,
     Extension(caller): Extension<Caller>,
@@ -155,12 +188,20 @@ pub(crate) async fn create_token(
             "name must be 1-60 printable characters",
         );
     }
-    match st
-        .scanner
-        .store
-        .create_api_token(name, body.read_only)
-        .await
-    {
+    let role = match (body.role.as_deref(), body.read_only) {
+        (Some(r), _) => match TokenRole::parse(r) {
+            Some(role) => role,
+            None => {
+                return err(
+                    StatusCode::BAD_REQUEST,
+                    "role must be read_only, operator or full",
+                )
+            }
+        },
+        (None, Some(false)) => TokenRole::Full,
+        (None, _) => TokenRole::ReadOnly,
+    };
+    match st.scanner.store.create_api_token(name, role).await {
         Ok((token, rec)) => {
             let mut v = serde_json::to_value(&rec).unwrap_or_default();
             v["token"] = serde_json::Value::String(token);
@@ -241,8 +282,61 @@ mod tests {
     fn callers_are_named_for_clients() {
         assert_eq!(Caller::Admin.as_str(), "admin");
         assert_eq!(Caller::Open.as_str(), "open");
-        assert_eq!(Caller::Named { read_only: false }.as_str(), "full");
-        assert_eq!(Caller::Named { read_only: true }.as_str(), "read_only");
+        for (role, name) in [
+            (TokenRole::Full, "full"),
+            (TokenRole::Operator, "operator"),
+            (TokenRole::ReadOnly, "read_only"),
+        ] {
+            assert_eq!(Caller::Named { role }.as_str(), name);
+        }
+    }
+
+    #[test]
+    fn an_operator_runs_scans_and_changes_nothing_else() {
+        use axum::http::Method;
+        let op = Caller::Named {
+            role: TokenRole::Operator,
+        };
+        for (method, path) in [
+            (Method::GET, "/api/keys"),
+            (Method::GET, "/monitors"),
+            (Method::POST, "/api/scans"),
+            (Method::POST, "/scans"),
+            (Method::DELETE, "/api/scans/0b7c"),
+            (Method::PUT, "/api/scans/0b7c/false-positives"),
+            (Method::POST, "/api/scans/0b7c/stop"),
+            (Method::POST, "/api/scans/0b7c/pause"),
+            (Method::POST, "/api/scans/0b7c/resume"),
+        ] {
+            assert_eq!(op.may(&method, path), Ok(()), "{method} {path}");
+        }
+        for (method, path) in [
+            (Method::PUT, "/api/keys/shodan"),
+            (Method::DELETE, "/api/keys/shodan"),
+            (Method::POST, "/api/monitors"),
+            (Method::PATCH, "/api/monitors/1"),
+            (Method::POST, "/api/monitors/1/run"),
+            (Method::POST, "/api/health"),
+            (Method::POST, "/api/scans/0b7c/push"),
+            (Method::POST, "/api/tokens"),
+            (Method::DELETE, "/api/tokens/1"),
+            (Method::POST, "/api/scans/0b7c/stop/again"),
+            (Method::DELETE, "/api/scans"),
+        ] {
+            let why = op.may(&method, path).unwrap_err();
+            assert!(why.contains("operator"), "{method} {path}: {why}");
+        }
+        // The others, on a request an operator is refused.
+        let key = (Method::PUT, "/api/keys/shodan");
+        let named = |role| Caller::Named { role };
+        assert!(named(TokenRole::ReadOnly)
+            .may(&key.0, key.1)
+            .unwrap_err()
+            .contains("read-only"));
+        assert!(named(TokenRole::ReadOnly).may(&Method::GET, key.1).is_ok());
+        for all in [named(TokenRole::Full), Caller::Admin, Caller::Open] {
+            assert_eq!(all.may(&key.0, key.1), Ok(()));
+        }
     }
 
     #[tokio::test]
@@ -257,8 +351,24 @@ mod tests {
         );
         for (caller, want) in [
             (Caller::Admin, "admin"),
-            (Caller::Named { read_only: false }, "full"),
-            (Caller::Named { read_only: true }, "read_only"),
+            (
+                Caller::Named {
+                    role: TokenRole::Full,
+                },
+                "full",
+            ),
+            (
+                Caller::Named {
+                    role: TokenRole::Operator,
+                },
+                "operator",
+            ),
+            (
+                Caller::Named {
+                    role: TokenRole::ReadOnly,
+                },
+                "read_only",
+            ),
         ] {
             let res = server_info(State(st.clone()), Extension(caller)).await;
             assert_eq!(res.status(), StatusCode::OK);

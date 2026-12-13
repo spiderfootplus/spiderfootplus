@@ -22,6 +22,39 @@ pub struct MonitorRun {
     pub error: Option<String>,
 }
 
+/// What a named API token may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenRole {
+    /// Look at scans, findings, events and exports.
+    ReadOnly,
+    /// Also run scans: start, pause, stop and delete them, and mark false
+    /// positives. Not the server's settings: API keys, monitors, health
+    /// checks, pushing a scan elsewhere.
+    Operator,
+    /// Everything but managing tokens.
+    Full,
+}
+
+impl TokenRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TokenRole::ReadOnly => "read_only",
+            TokenRole::Operator => "operator",
+            TokenRole::Full => "full",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim() {
+            "read_only" => Some(TokenRole::ReadOnly),
+            "operator" => Some(TokenRole::Operator),
+            "full" => Some(TokenRole::Full),
+            _ => None,
+        }
+    }
+}
+
 /// A named API token for `serve`. Only a SHA-256 of the token is kept; the
 /// token itself is shown once, when it is made.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,7 +63,10 @@ pub struct ApiToken {
     pub name: String,
     /// The first characters, so a person can tell tokens apart.
     pub prefix: String,
-    /// Read-only tokens may only read (GET), never start, change or delete.
+    /// What the token may do.
+    pub role: TokenRole,
+    /// Whether the role is `read_only`: such a token may only read (GET).
+    /// Kept beside `role` for clients written before there were roles.
     pub read_only: bool,
     pub created: DateTime<Utc>,
     pub last_used: Option<DateTime<Utc>>,
@@ -159,7 +195,7 @@ impl Store {
     pub async fn create_api_token(
         &self,
         name: &str,
-        read_only: bool,
+        role: TokenRole,
     ) -> anyhow::Result<(String, ApiToken)> {
         let token = format!(
             "sfpt_{}{}",
@@ -170,18 +206,20 @@ impl Store {
             id: Uuid::new_v4(),
             name: name.to_string(),
             prefix: token[..9].to_string(),
-            read_only,
+            role,
+            read_only: role == TokenRole::ReadOnly,
             created: Utc::now(),
             last_used: None,
         };
         db::query(
-            "INSERT INTO api_token (id,name,hash,prefix,read_only,created) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO api_token (id,name,hash,prefix,read_only,role,created) VALUES (?,?,?,?,?,?,?)",
         )
         .bind(rec.id.to_string())
         .bind(&rec.name)
         .bind(token_hash(&token))
         .bind(&rec.prefix)
         .bind(rec.read_only)
+        .bind(rec.role.as_str())
         .bind(rec.created.to_rfc3339())
         .execute(&self.pool)
         .await?;
@@ -236,6 +274,15 @@ fn token_hash(token: &str) -> String {
 }
 
 fn row_to_token(r: &db::Row) -> ApiToken {
+    let read_only = r.get::<i64, _>("read_only") != 0;
+    // A token made before there were roles has none stored: it is what its
+    // `read_only` flag says. A role this build does not know reads as the
+    // least one.
+    let role = match r.get::<Option<String>, _>("role") {
+        Some(s) => TokenRole::parse(&s).unwrap_or(TokenRole::ReadOnly),
+        None if read_only => TokenRole::ReadOnly,
+        None => TokenRole::Full,
+    };
     ApiToken {
         id: r
             .get::<String, _>("id")
@@ -243,7 +290,8 @@ fn row_to_token(r: &db::Row) -> ApiToken {
             .unwrap_or_else(|_| Uuid::nil()),
         name: r.get("name"),
         prefix: r.get("prefix"),
-        read_only: r.get::<i64, _>("read_only") != 0,
+        role,
+        read_only: role == TokenRole::ReadOnly,
         created: parse_time(Some(r.get("created"))).unwrap_or_else(Utc::now),
         last_used: parse_time(r.get("last_used")),
     }
@@ -257,16 +305,48 @@ mod tests {
     #[tokio::test]
     async fn tokens_are_kept_as_hashes_and_found_by_value() {
         let store = Store::open_for_tests().await.unwrap();
-        let (token, rec) = store.create_api_token("viewer", true).await.unwrap();
+        let (token, rec) = store
+            .create_api_token("viewer", TokenRole::ReadOnly)
+            .await
+            .unwrap();
         assert!(token.starts_with("sfpt_") && token.len() > 60);
         assert!(token.starts_with(&rec.prefix));
         let found = store.find_api_token(&token).await.unwrap().unwrap();
         assert_eq!(found.id, rec.id);
         assert!(found.read_only);
+        assert_eq!(found.role, TokenRole::ReadOnly);
         assert!(store.find_api_token("sfpt_wrong").await.unwrap().is_none());
         assert!(store.api_tokens().await.unwrap()[0].last_used.is_some());
         assert!(store.delete_api_token(rec.id).await.unwrap());
         assert!(store.find_api_token(&token).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_token_keeps_its_role_and_an_older_one_reads_by_its_flag() {
+        let store = Store::open_for_tests().await.unwrap();
+        for role in [TokenRole::ReadOnly, TokenRole::Operator, TokenRole::Full] {
+            let (token, _) = store.create_api_token(role.as_str(), role).await.unwrap();
+            let found = store.find_api_token(&token).await.unwrap().unwrap();
+            assert_eq!(found.role, role);
+            assert_eq!(found.read_only, role == TokenRole::ReadOnly);
+            assert_eq!(TokenRole::parse(role.as_str()), Some(role));
+        }
+        assert_eq!(TokenRole::parse("admin"), None);
+        // Rows written before the column existed have no role.
+        db::query("UPDATE api_token SET role = NULL")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let by_name: std::collections::HashMap<String, TokenRole> = store
+            .api_tokens()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.name, t.role))
+            .collect();
+        assert_eq!(by_name["read_only"], TokenRole::ReadOnly);
+        assert_eq!(by_name["operator"], TokenRole::Full);
+        assert_eq!(by_name["full"], TokenRole::Full);
     }
 
     #[tokio::test]

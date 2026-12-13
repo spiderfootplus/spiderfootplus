@@ -211,6 +211,11 @@ class ApiToken(TypedDict, total=False):
     id: str
     name: str
     prefix: str
+    #: What the token may do: ``read_only`` (look at scans), ``operator`` (also
+    #: start, pause, stop and delete scans and mark false positives) or
+    #: ``full`` (everything but managing tokens). A server older than roles
+    #: does not send it.
+    role: str
     #: Read-only tokens can look at scans but not start, change or delete anything.
     read_only: bool
     created: str
@@ -228,10 +233,10 @@ class ServerInfo(TypedDict, total=False):
     url: Optional[str]
     #: ``token``, or ``off`` when the server runs with --no-auth.
     auth: str
-    #: Who is asking: ``admin`` (the server's own token), ``full`` or
-    #: ``read_only`` (a named token), or ``open`` (--no-auth).
+    #: Who is asking: ``admin`` (the server's own token), ``full``,
+    #: ``operator`` or ``read_only`` (a named token), or ``open`` (--no-auth).
     caller: str
-    #: ``total`` and ``read_only``.
+    #: ``total``, ``read_only`` and ``operator``.
     tokens: Dict[str, int]
     database: str
     #: Any password in it is replaced by ``***``.

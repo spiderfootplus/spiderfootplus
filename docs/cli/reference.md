@@ -242,9 +242,15 @@ embedded in the binary; it loads nothing from the internet.
 
 **Sharing a server.** The token `serve` prints is the server's own: it can do
 everything, including making other tokens. For anyone else, make a **named
-token** on the Settings page (or `POST /api/tokens`). Named tokens are
-read-only unless you say otherwise: they can look at scans, events and reports
-but not start, change or delete anything. Each shows when it was last used, and
+token** on the Settings page (or `POST /api/tokens`) and give it a role:
+
+| Role | May |
+| --- | --- |
+| Read-only (the default) | look at scans, events and reports |
+| Operator | also start, pause, stop and delete scans and mark false positives |
+| Full access | also set API keys, change and run monitors, run health checks, push a scan to the Cloud |
+
+No named token can make or revoke tokens. Each shows when it was last used, and
 revoking one takes effect at once. `--no-auth` turns the token off and is only
 allowed when the server listens on `127.0.0.1`, `::1` or `localhost`.
 Settings also shows what the server runs with (version, database, proxy,

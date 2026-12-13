@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Named API tokens have a role. Between read-only and full access there is
+  now **operator**: it can start, pause, stop and delete scans and mark
+  false positives, but not set API keys, change or run monitors, run health
+  checks or push a scan to the Cloud. Choose it on the Settings page or
+  with `POST /api/tokens {"name": ..., "role": "operator"}`. Tokens made
+  before this keep what they could do, `read_only` is still accepted and
+  returned, and `GET /api/server` names an operator's token as `operator`.
+  Both SDKs take the role (`create_token(name, role="operator")`,
+  `createToken(name, "operator")`).
 - Deploying the server is one step. The Docker image starts the web UI and
   API when it is given no command, and keeps everything in `/data`: the
   scan database, the API keys and the sign-in token. `compose.yaml` runs it
