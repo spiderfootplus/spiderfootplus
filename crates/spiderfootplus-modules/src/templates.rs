@@ -64,11 +64,11 @@ impl TemplateScan {
         Self {
             meta: module_meta! {
                 name: "template_scan",
-                summary: "Run template-driven vulnerability checks against web hosts and DNS names",
+                summary: "Run template-driven vulnerability checks against web hosts, DNS names and port banners",
                 categories: ["Crawling and Scanning"],
                 use_cases: [UseCase::Footprint, UseCase::Investigate],
                 flags: ["invasive", "slow"],
-                watched: ["LINKED_URL_INTERNAL", "INTERNET_NAME"],
+                watched: ["LINKED_URL_INTERNAL", "INTERNET_NAME", "TCP_PORT_OPEN_BANNER"],
                 produced: ["VULNERABILITY_CVE_CRITICAL", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM", "VULNERABILITY_CVE_LOW", "VULNERABILITY_GENERAL"],
                 options: [("templatedir", "", "Directory of your own or imported templates to run on top of the built-in set")],
                 source: "Template checks"
@@ -192,6 +192,19 @@ impl Module for TemplateScan {
                     break;
                 }
                 for hit in spiderfootplus_templates::run_dns(tpl, &host, dns).await {
+                    self.report(hit, event, ctx).await;
+                }
+            }
+            return Ok(());
+        }
+        if event.event_type == "TCP_PORT_OPEN_BANNER" {
+            // "address banner", as the port scan reports it. The templates'
+            // `tcp` entries read it; nothing is sent to the port.
+            let Some((address, banner)) = event.data.split_once(' ') else {
+                return Ok(());
+            };
+            for tpl in templates.iter().filter(|t| !t.tcp.is_empty()) {
+                for hit in spiderfootplus_templates::run_tcp(tpl, address, banner) {
                     self.report(hit, event, ctx).await;
                 }
             }

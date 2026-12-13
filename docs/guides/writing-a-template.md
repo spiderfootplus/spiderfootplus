@@ -285,6 +285,47 @@ refused there.
 - `dns` and `http` entries of one template run apart: a value extracted by
   one is not in reach of the other.
 
+## Port banners
+
+Many services say who they are as soon as a connection opens: SSH, FTP,
+SMTP, Telnet, MySQL. The port scan keeps that first answer, and a template's
+`tcp` entries read it:
+
+```yaml
+id: openssh-before-8
+info:
+  name: OpenSSH older than 8.0
+  severity: low
+tcp:
+  - ports: [22, 2222]          # leave out to read the banner of any port
+    matchers-condition: and
+    matchers:
+      - type: word
+        words: ["SSH-2.0-OpenSSH_"]
+      - type: dsl
+        dsl: ['compare_versions(version, "< 8.0")']
+    extractors:
+      - type: regex
+        name: version
+        group: 1
+        regex: ['OpenSSH_([0-9]+\.[0-9]+)']
+```
+
+The banner is the part `banner` (also `data`, `body`, `raw`, `all`: the
+default). `word`, `regex`, `size` and `dsl` matchers and `regex` and `dsl`
+extractors work as they do for HTTP. The placeholders are `{{Host}}` (the
+address), `{{Port}}` and `{{Hostname}}` (the two together). A banner has no
+status, no headers and is not JSON, so those matchers and extractors are
+refused.
+
+- Nothing is sent and no connection is opened for a `tcp` entry. It reads
+  the banner the `port_scan` module reported (`TCP_PORT_OPEN_BANNER`), so it
+  needs a scan that includes `port_scan`, and it sees only services that
+  speak first. An entry cannot send data to a port (`inputs`): that would
+  be more than observing, and it is refused when the template is read.
+- `tcp` entries run apart from the `http` and `dns` entries of the same
+  template.
+
 ## Avoid false positives
 
 Single-page apps return `200` with HTML for almost any path. Always pair a status

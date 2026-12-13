@@ -22,6 +22,9 @@ and the same contract.
   <img src="assets/screenshots/overview.png" width="49%" alt="The web UI's overview of a scan: posture grade, counts of what was found and the top findings">
   <img src="assets/screenshots/graph.png" width="49%" alt="The web UI's relationship graph of a scan, with a filter for each event type">
 </p>
+<p>
+  <img src="assets/screenshots/tui.svg" width="99%" alt="The terminal interface on a scan of example.com: status, grade, counts of what was found by type, and the top finding">
+</p>
 
 > ⚠️ **Authorised use only.** Spiderfootplus actively contacts systems (DNS
 > brute force, port scanning, HTTP/TLS probing, vulnerability templates). Run it

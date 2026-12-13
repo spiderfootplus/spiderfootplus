@@ -15,7 +15,7 @@ pub mod jsonpath;
 pub mod model;
 
 pub use dns::{DnsAnswer, DnsRecord, Resolver};
-pub use engine::{run, run_dns, Hit};
+pub use engine::{run, run_dns, run_tcp, Hit};
 pub use model::{parse, Severity, Template};
 
 use std::path::Path;

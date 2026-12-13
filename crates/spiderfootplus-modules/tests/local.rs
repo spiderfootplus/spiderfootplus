@@ -843,3 +843,54 @@ dns:
         "[spf-hard-fail] SPF record ends in a hard fail at _dmarc.example.com (TXT record) (reject)"
     );
 }
+
+/// A template's `tcp` entries read the banner the port scan reported; the
+/// module sends nothing to the port and opens no connection for them.
+#[tokio::test]
+async fn template_scan_reads_a_port_banner_with_a_templates_tcp_entries() {
+    let telnet = spiderfootplus_templates::parse(
+        r#"id: telnet-exposed
+info:
+  name: Telnet service reachable
+  severity: medium
+tcp:
+  - ports: [23]
+    matchers:
+      - type: word
+        words: ["login:"]
+"#,
+    )
+    .unwrap();
+    let mut templates = spiderfootplus_templates::bundled();
+    templates.push(telnet);
+    let m = spiderfootplus_modules::templates::TemplateScan::new(templates);
+    assert!(m.meta().watched.iter().any(|t| t == "TCP_PORT_OPEN_BANNER"));
+    let (c, mut rx) = ctx("template_scan", &[]).await;
+    let root = Event::root(c.scan_id, "192.0.2.7");
+    let on = |data: &str| {
+        Event::new(
+            c.scan_id,
+            "TCP_PORT_OPEN_BANNER",
+            data,
+            "port_scan",
+            Some(&root),
+        )
+    };
+    m.handle(&on("192.0.2.7:23 Ubuntu 22.04 LTS host login:"), &c)
+        .await
+        .unwrap();
+    // The same words on a port the entry does not read, and a banner that
+    // is not one.
+    m.handle(&on("192.0.2.7:8023 host login:"), &c)
+        .await
+        .unwrap();
+    m.handle(&on("192.0.2.7:23"), &c).await.unwrap();
+    let out: Vec<(String, String)> = drain(&mut rx)
+        .await
+        .into_iter()
+        .map(|e| (e.event_type, e.data))
+        .collect();
+    assert_eq!(out.len(), 1, "{out:#?}");
+    assert_eq!(out[0].0, "VULNERABILITY_CVE_MEDIUM", "{out:#?}");
+    assert!(out[0].1.contains("192.0.2.7:23 (banner)"), "{out:#?}");
+}

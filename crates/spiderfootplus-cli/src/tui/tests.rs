@@ -723,3 +723,149 @@ async fn long_and_hostile_text_stays_on_its_row() {
     has(&s, "first second");
     assert_eq!(s.lines().count(), 34);
 }
+
+/// One colour of the terminal palette as the README's picture shows it.
+fn hex(c: Color, default: &'static str) -> String {
+    match c {
+        Color::Reset => default.into(),
+        Color::Black => "#0d1117".into(),
+        Color::Red => "#f85149".into(),
+        Color::Green => "#3fb950".into(),
+        Color::Yellow => "#d29922".into(),
+        Color::Blue => "#58a6ff".into(),
+        Color::Magenta => "#bc8cff".into(),
+        Color::Cyan => "#39c5cf".into(),
+        Color::Gray => "#b1bac4".into(),
+        Color::DarkGray => "#6e7681".into(),
+        Color::LightRed => "#ff7b72".into(),
+        Color::LightGreen => "#56d364".into(),
+        Color::LightYellow => "#e3b341".into(),
+        Color::LightBlue => "#79c0ff".into(),
+        Color::LightMagenta => "#d2a8ff".into(),
+        Color::LightCyan => "#56d4dd".into(),
+        Color::White => "#f0f6fc".into(),
+        Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+        Color::Indexed(_) => default.into(),
+    }
+}
+
+/// The frame as an SVG picture: one `<text>` for each run of cells that
+/// share a style, on the grid a terminal would put them on.
+fn svg(app: &mut App, w: u16, h: u16) -> String {
+    use ratatui::style::Modifier;
+    use std::fmt::Write;
+    const CW: f32 = 8.4;
+    const CH: f32 = 18.0;
+    const PAD: f32 = 12.0;
+    const FG: &str = "#c9d1d9";
+    const BG: &str = "#0d1117";
+    let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+    t.draw(|f| view::draw(f, app)).unwrap();
+    let buf = t.backend().buffer();
+    let (width, height) = (f32::from(w) * CW + 2.0 * PAD, f32::from(h) * CH + 2.0 * PAD);
+    let mut out = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width:.0} {height:.0}\" \
+         font-family=\"ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace\" \
+         font-size=\"14\" role=\"img\" aria-label=\"The spiderfootplus terminal interface\">\n\
+         <rect width=\"100%\" height=\"100%\" rx=\"8\" fill=\"{BG}\"/>\n"
+    );
+    for y in 0..h {
+        let mut x = 0;
+        while x < w {
+            let cell = &buf[(x, y)];
+            let style = (cell.fg, cell.bg, cell.modifier);
+            let mut text = String::new();
+            let start = x;
+            while x < w && (buf[(x, y)].fg, buf[(x, y)].bg, buf[(x, y)].modifier) == style {
+                text.push_str(buf[(x, y)].symbol());
+                x += 1;
+            }
+            let (mut fg, mut bg) = (hex(style.0, FG), hex(style.1, BG));
+            if style.2.contains(Modifier::REVERSED) {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            let cells = f32::from(x - start);
+            let (px, py) = (PAD + f32::from(start) * CW, PAD + f32::from(y) * CH);
+            if bg != BG {
+                writeln!(
+                    out,
+                    "<rect x=\"{px:.1}\" y=\"{py:.1}\" width=\"{:.1}\" height=\"{CH}\" fill=\"{bg}\"/>",
+                    cells * CW
+                )
+                .unwrap();
+            }
+            if text.trim().is_empty() {
+                continue;
+            }
+            let escaped = text
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            let mut attrs = String::new();
+            if style.2.contains(Modifier::BOLD) {
+                attrs.push_str(" font-weight=\"bold\"");
+            }
+            if style.2.contains(Modifier::DIM) {
+                attrs.push_str(" opacity=\"0.6\"");
+            }
+            writeln!(
+                out,
+                "<text x=\"{px:.1}\" y=\"{:.1}\" textLength=\"{:.1}\" lengthAdjust=\"spacingAndGlyphs\" \
+                 xml:space=\"preserve\" fill=\"{fg}\"{attrs}>{escaped}</text>",
+                py + 13.5,
+                cells * CW
+            )
+            .unwrap();
+        }
+    }
+    out.push_str("</svg>\n");
+    out
+}
+
+/// Writes the picture of the interface the README shows. Run it after a
+/// change to the layout:
+/// `cargo test -p spiderfootplus tui::tests::the_readme_picture -- --ignored`
+#[tokio::test]
+#[ignore = "writes assets/screenshots/tui.svg"]
+async fn the_readme_picture() {
+    let store = Store::open_memory().await.unwrap();
+    let day = Duration::days(1);
+    // The newest scan ends as it is stored, so it "took" this long.
+    let now = Utc::now() - Duration::seconds(52);
+    add_scan(
+        &store,
+        "example.org",
+        now - day * 9,
+        ScanStatus::Finished,
+        &["www", "mail"],
+        false,
+    )
+    .await;
+    add_scan(
+        &store,
+        "example.com",
+        now - day * 7,
+        ScanStatus::Finished,
+        &["www", "api", "mail"],
+        false,
+    )
+    .await;
+    add_scan(
+        &store,
+        "example.com",
+        now,
+        ScanStatus::Finished,
+        &["legacy", "www", "api", "mail", "vpn", "staging"],
+        true,
+    )
+    .await;
+    let (mut be, mut app) = opened(store).await;
+    app.source = "~/.local/share/spiderfootplus/spiderfootplus.db".into();
+    press(&mut be, &mut app, KeyCode::Enter).await;
+    let picture = svg(&mut app, 110, 30);
+    has(&picture, "example.com");
+    has(&picture, "grade");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/screenshots/tui.svg");
+    std::fs::write(&path, picture).unwrap();
+}
