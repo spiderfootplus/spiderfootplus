@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 mod admin;
 pub(crate) mod db;
-pub use admin::{ApiToken, MonitorRun};
+pub use admin::{ApiToken, MonitorRun, TokenRole};
 
 /// The time type the store's records and queries use.
 pub type Timestamp = DateTime<Utc>;
@@ -262,6 +262,11 @@ const MIGRATIONS: &[&str] = &[
     // 5: an event a person marked as a false positive.
     r#"
     ALTER TABLE event ADD COLUMN false_positive INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // 6: what a named API token may do. Empty for a token made before
+    // roles: its `read_only` flag says.
+    r#"
+    ALTER TABLE api_token ADD COLUMN role TEXT;
     "#,
 ];
 

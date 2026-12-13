@@ -213,11 +213,21 @@ class Client:
         """Named API tokens (never their values). Needs the server's own token."""
         return self._call("GET", "/api/tokens")
 
-    def create_token(self, name: str, read_only: bool = True) -> NewApiToken:
+    def create_token(
+        self, name: str, read_only: bool = True, *, role: Optional[str] = None
+    ) -> NewApiToken:
         """Make a named token for someone else; the answer holds the token,
-        once. Read-only tokens can look at scans but not start, change or
-        delete anything. Needs the server's own token."""
-        return self._call("POST", "/api/tokens", body={"name": name, "read_only": read_only})
+        once. ``role`` is ``"read_only"`` (look at scans, nothing more),
+        ``"operator"`` (also start, pause, stop and delete scans and mark
+        false positives) or ``"full"`` (everything but managing tokens).
+        Without it, ``read_only`` chooses between the first and the last.
+        Needs the server's own token."""
+        body: Dict[str, Any] = {"name": name}
+        if role is None:
+            body["read_only"] = read_only
+        else:
+            body["role"] = role
+        return self._call("POST", "/api/tokens", body=body)
 
     def delete_token(self, token_id: str) -> None:
         """Revoke a named token; it stops working at once."""

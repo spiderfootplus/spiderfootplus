@@ -226,11 +226,20 @@ export interface MonitorRun {
   error: string | null;
 }
 
+/**
+ * What a named token may do: look (`read_only`), also start, pause, stop and
+ * delete scans and mark false positives (`operator`), or everything but
+ * managing tokens (`full`).
+ */
+export type TokenRole = "read_only" | "operator" | "full";
+
 /** A named API token. Its value is never listed, only its first characters. */
 export interface ApiToken {
   id: string;
   name: string;
   prefix: string;
+  /** What the token may do. A server older than roles does not send it. */
+  role?: TokenRole;
   /** Read-only tokens can look at scans but not start, change or delete anything. */
   read_only: boolean;
   created: string;
@@ -249,11 +258,11 @@ export interface ServerInfo {
   /** `token`, or `off` when the server runs with --no-auth. */
   auth: "token" | "off";
   /**
-   * Who is asking: `admin` (the server's own token), `full` or `read_only`
-   * (a named token), or `open` (--no-auth).
+   * Who is asking: `admin` (the server's own token), `full`, `operator` or
+   * `read_only` (a named token), or `open` (--no-auth).
    */
-  caller: "admin" | "full" | "read_only" | "open";
-  tokens: { total: number; read_only: number };
+  caller: "admin" | "full" | "operator" | "read_only" | "open";
+  tokens: { total: number; read_only: number; operator?: number };
   database: string;
   /** Any password in it is replaced by `***`. */
   proxy: string | null;

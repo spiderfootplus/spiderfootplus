@@ -58,8 +58,8 @@ is refused there.
   you paste it.
 
 That token can do everything, including making other tokens. For everyone
-else, make a named token on the Settings page; those are read-only unless you
-say otherwise.
+else, make a named token on the Settings page and give it a role: read-only
+(the default), operator (can also run scans) or full access.
 
 ### One instance, always on
 

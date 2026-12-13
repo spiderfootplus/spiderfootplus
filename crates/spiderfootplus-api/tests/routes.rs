@@ -280,6 +280,82 @@ async fn a_read_only_token_reads_and_cannot_change() {
 }
 
 #[tokio::test]
+async fn an_operator_token_runs_scans_and_cannot_change_the_server() {
+    let app = App::new().await;
+    let made = app
+        .post(
+            "/api/tokens",
+            json!({"name": "analyst", "role": "operator"}),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.text());
+    assert_eq!(made.json()["role"], "operator");
+    assert_eq!(made.json()["read_only"], false);
+    let op = made.json()["token"].as_str().unwrap().to_string();
+
+    let who = app.send(Method::GET, "/api/server", Some(&op), None).await;
+    assert_eq!(who.json()["caller"], "operator");
+    assert_eq!(who.json()["tokens"]["operator"], 1);
+
+    // It gets past the door on the scan routes (there is no such scan)...
+    let none = "/api/scans/00000000-0000-0000-0000-000000000000";
+    let r = app.send(Method::DELETE, none, Some(&op), None).await;
+    assert_ne!(r.status, StatusCode::FORBIDDEN, "{}", r.text());
+    let r = app
+        .send(Method::POST, &format!("{none}/stop"), Some(&op), None)
+        .await;
+    assert_ne!(r.status, StatusCode::FORBIDDEN, "{}", r.text());
+    // ...reads what a read-only token reads...
+    let r = app.send(Method::GET, "/api/keys", Some(&op), None).await;
+    assert_eq!(r.status, StatusCode::OK);
+    // ...and is refused the server's settings.
+    for (method, path, body) in [
+        (Method::PUT, "/api/keys/shodan", json!({"key": "k"})),
+        (Method::DELETE, "/api/keys/shodan", json!(null)),
+        (
+            Method::POST,
+            "/api/monitors",
+            json!({"target": "example.com"}),
+        ),
+        (Method::POST, "/api/health", json!(null)),
+        (Method::POST, "/api/tokens", json!({"name": "more"})),
+    ] {
+        let body = (!body.is_null()).then_some(body);
+        let r = app.send(method.clone(), path, Some(&op), body).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{method} {path}");
+        assert!(
+            r.json()["error"].as_str().unwrap().contains("operator") || path == "/api/tokens",
+            "{}",
+            r.text()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_token_is_read_only_unless_a_role_or_the_older_flag_says_otherwise() {
+    let app = App::new().await;
+    for (body, role) in [
+        (json!({"name": "a"}), "read_only"),
+        (json!({"name": "b", "read_only": true}), "read_only"),
+        (json!({"name": "c", "read_only": false}), "full"),
+        (json!({"name": "d", "role": "full"}), "full"),
+        (
+            json!({"name": "e", "role": "operator", "read_only": true}),
+            "operator",
+        ),
+    ] {
+        let made = app.post("/api/tokens", body.clone()).await;
+        assert_eq!(made.status, StatusCode::CREATED, "{body}");
+        assert_eq!(made.json()["role"], role, "{body}");
+        assert_eq!(made.json()["read_only"], role == "read_only", "{body}");
+    }
+    let bad = app
+        .post("/api/tokens", json!({"name": "f", "role": "admin"}))
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn tokens_are_made_listed_and_revoked() {
     let app = App::new().await;
     let made = app.post("/api/tokens", json!({"name": "ci"})).await;
