@@ -1,0 +1,41 @@
+# Spiderfootplus on Fly.io: one Machine running the released image, with a
+# volume for its scans, API keys and sign-in token.
+#
+#   fly launch --copy-config --ha=false --name <a-name-of-yours>
+#   fly logs          # the sign-in link, on first start
+#
+# `fly launch` writes the app's name and region into this file.
+# docs/guides/deploying.md has the details.
+
+# The server stops its running scans and stores what they found before it
+# exits; give it time to.
+kill_timeout = 60
+
+[build]
+  image = "ghcr.io/spiderfootplus/spiderfootplus:latest"
+
+[mounts]
+  source = "spiderfootplus_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 5001
+  force_https = true
+  # Scans and monitors run in the background. A Machine that is stopped when
+  # no request comes in would stop them in the middle.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

@@ -30,7 +30,8 @@ every link, script default and badge.
 | `data/event_types.json` | the event taxonomy; every type a module watches or emits must be here |
 | `modules/legacy`, `modules/shim` | legacy Python modules and the bridge shim |
 | `docs/` | user and contributor docs (index in `docs/SUMMARY.md`) |
-| `scripts/` | release install scripts (`install.sh`, `install.ps1`) and `package.sh` |
+| `scripts/` | release install scripts (`install.sh`, `install.ps1`), `package.sh`, the Docker images' entry point (`docker-entrypoint.sh`) and their smoke test (`image-smoke.sh`) |
+| `Dockerfile`, `Dockerfile.legacy`, `compose.yaml`, `render.yaml`, `fly.toml`, `railway.json` | the images and the files that deploy them; explained in `docs/guides/deploying.md` |
 
 ## Build and test
 
@@ -57,6 +58,12 @@ smoke-tests both macOS targets. CI also runs:
   `python -I modules/tests/test_bridge.py modules` and
   `cargo test -p spiderfootplus-python --features legacy --locked`. pyo3 0.30
   needs Rust 1.85+, below the workspace floor.
+- **legacy image**: builds `Dockerfile.legacy`, checks the legacy modules
+  load in it, and runs `bash scripts/image-smoke.sh <image>`: the image must
+  come up as a server on `PORT`, answer `/healthz`, keep its data in `/data`
+  and run as the owner of that folder. `Dockerfile` shares the entry point
+  and settings and is only built by the release, which runs the same script
+  on both images before pushing. Change the two Dockerfiles together.
 - **web ui**: `node --test crates/spiderfootplus-api/tests/ui/lint.test.mjs
   crates/spiderfootplus-api/tests/ui/lib.test.mjs` (static checks and unit
   tests, no dependencies), then `node

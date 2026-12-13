@@ -1,0 +1,61 @@
+# Spiderfootplus on a machine of your own: the web UI and API, with the scans,
+# API keys and sign-in token in a Docker volume. This file is all you need:
+#
+#   docker compose up -d
+#   docker compose logs spiderfootplus     # the sign-in link, on first start
+#
+# It listens on this machine only (127.0.0.1:5001). To reach it from
+# elsewhere, give the machine a domain name and start it with HTTPS; Caddy
+# gets the certificate and keeps it current:
+#
+#   echo SPIDERFOOTPLUS_DOMAIN=scans.example.com >> .env
+#   docker compose --profile https up -d
+#
+# docs/guides/deploying.md has the details, and the hosting platforms.
+
+services:
+  spiderfootplus:
+    image: ghcr.io/spiderfootplus/spiderfootplus:latest
+    restart: unless-stopped
+    # This machine only. The sign-in token crosses the network with every
+    # request, so put HTTPS in front (the `https` profile below, or a proxy
+    # of your own) before opening it to anyone else.
+    ports:
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - data:/data
+    environment:
+      # Taken from the shell or from `.env` beside this file; one that is not
+      # set there is not set here.
+      #   SPIDERFOOTPLUS_API_TOKEN       your own sign-in token instead of a generated one
+      #   SPIDERFOOTPLUS_DATABASE        a postgres:// URL instead of the file in the volume
+      #   SPIDERFOOTPLUS_KEYS_PASSPHRASE encrypt the stored API keys under a passphrase
+      #   SPIDERFOOTPLUS_RETENTION_DAYS  delete scans older than this many days
+      - SPIDERFOOTPLUS_API_TOKEN
+      - SPIDERFOOTPLUS_DATABASE
+      - SPIDERFOOTPLUS_KEYS_PASSPHRASE
+      - SPIDERFOOTPLUS_RETENTION_DAYS
+      # The address in the sign-in link and in the links alerts carry.
+      - SPIDERFOOTPLUS_PUBLIC_URL=${SPIDERFOOTPLUS_DOMAIN:+https://${SPIDERFOOTPLUS_DOMAIN}}
+    # On `docker compose stop` the server stops its running scans and stores
+    # what they found; give it time to.
+    stop_grace_period: 1m
+
+  # HTTPS in front, only with `--profile https`. Ports 80 and 443 must be
+  # reachable from the Internet for the certificate.
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${SPIDERFOOTPLUS_DOMAIN:-localhost} --to spiderfootplus:5001
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+    depends_on:
+      - spiderfootplus
+
+volumes:
+  data:
+  caddy:

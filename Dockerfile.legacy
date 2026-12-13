@@ -1,5 +1,6 @@
-# Spiderfootplus CLI image with the legacy Python modules.
+# Spiderfootplus image with the legacy Python modules.
 #
+#   docker run -d -p 5001:5001 -v spiderfootplus:/data ghcr.io/<owner>/spiderfootplus:legacy
 #   docker run --rm -v "$PWD:/data" ghcr.io/<owner>/spiderfootplus:legacy scan example.com
 #
 # The same image as `Dockerfile`, plus a Python runtime, the bridge and the
@@ -33,13 +34,18 @@ COPY --from=build /src/target/release/spiderfootplus /usr/local/bin/spiderfootpl
 # The bridge shim is looked up next to the modules folder.
 COPY modules/legacy /opt/spiderfootplus/modules/legacy
 COPY modules/shim /opt/spiderfootplus/modules/shim
-RUN useradd --create-home --uid 10001 spider
-USER 10001
+COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh \
+ && useradd --create-home --uid 10001 spider \
+ && install -d -o spider -g spider /data
 WORKDIR /data
-# Keep the scan database in the volume rather than the home folder.
+# The data folder, the listening address and the entry point are the same as
+# in `Dockerfile`; the reasons are written there.
 ENV SPIDERFOOTPLUS_DATA_DIR=/data \
+    SPIDERFOOTPLUS_CONFIG_DIR=/data/config \
+    SPIDERFOOTPLUS_BIND=0.0.0.0 \
     SPIDERFOOTPLUS_LEGACY_MODULES=/opt/spiderfootplus/modules/legacy \
     PYTHONDONTWRITEBYTECODE=1
-VOLUME ["/data"]
-ENTRYPOINT ["spiderfootplus"]
-CMD ["--help"]
+EXPOSE 5001
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["serve"]

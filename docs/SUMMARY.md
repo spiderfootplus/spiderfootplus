@@ -14,6 +14,7 @@
 * [The terminal interface](guides/tui.md)
 * [Scan profiles and watch](guides/profiles-and-watch.md)
 * [Scope: --skip and --only](guides/scope.md)
+* [Deploying to a server or the cloud](guides/deploying.md)
 * [Spiderfootplus Cloud](guides/cloud.md)
 * [Attack surface in CI](guides/ci.md)
 * [Executive briefs with Claude](guides/summarize.md)

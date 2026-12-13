@@ -4,6 +4,7 @@ mod confidence;
 mod diff;
 mod dossier;
 mod health;
+mod listen;
 mod mcp;
 mod profiles;
 mod report;
@@ -3275,10 +3276,13 @@ async fn run() -> anyhow::Result<()> {
         }
         Cmd::Serve {
             bind,
+            public_url,
             no_auth,
             token,
             new_token,
         } => {
+            let bind =
+                listen::resolve_bind(bind.as_deref(), std::env::var("PORT").ok().as_deref())?;
             if no_auth && !is_loopback(&bind) {
                 anyhow::bail!(
                     "--no-auth would let anyone who can reach {bind} run scans and read \
@@ -3291,25 +3295,60 @@ async fn run() -> anyhow::Result<()> {
             let database = spiderfootplus_core::store::database_label(&cfg.database);
             let scanner = Arc::new(Scanner::new(cfg, store, reg));
             use colored::Colorize;
-            let url = format!("http://{}", bind.replace("0.0.0.0", "127.0.0.1"));
+            use std::io::IsTerminal;
+            // Behind a proxy or on a hosting platform, people open another
+            // address than the one this process listens on.
+            let local = listen::local_url(&bind);
+            let url = listen::public_url(public_url.as_deref(), |name| std::env::var(name).ok())?
+                .unwrap_or_else(|| local.clone());
             eprintln!("{} {}", ui::accent("web ui"), url.bold());
+            if url != local {
+                eprintln!("{}{bind}", ui::key("listening on"));
+            }
             eprintln!("{}{database}", ui::key("database"));
             let token = if no_auth {
                 tracing::warn!("API authentication disabled");
                 None
             } else {
-                let (t, how) = match token {
-                    Some(t) => (t, "from --token or SPIDERFOOTPLUS_API_TOKEN".to_string()),
-                    None => serve_token(new_token),
+                // A blank SPIDERFOOTPLUS_API_TOKEN (an empty field on a
+                // hosting platform) is no token, not an empty one.
+                let given = token
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty());
+                if given.as_ref().is_some_and(|t| t.len() < 16) && !is_loopback(&bind) {
+                    tracing::warn!(
+                        "the API token is short and this server can be reached from other \
+                         machines; use a long random one, or set none and one is made for you"
+                    );
+                }
+                let (t, how, yours) = match given {
+                    Some(t) => (
+                        t,
+                        "from --token or SPIDERFOOTPLUS_API_TOKEN".to_string(),
+                        true,
+                    ),
+                    None => {
+                        let (t, how) = serve_token(new_token);
+                        (t, how, false)
+                    }
                 };
-                // The token rides in the URL fragment, which the browser never
-                // sends to the server; the UI stores it and drops it from the URL.
-                eprintln!(
-                    "{} {}",
-                    ui::accent("sign in"),
-                    format!("{url}/#token={t}").bold()
-                );
-                eprintln!("{}  {t}  ({how})", ui::key("api token"));
+                if yours && !std::io::stderr().is_terminal() {
+                    // A log is kept and passed around. A token the operator
+                    // chose is one they already have, so it is not repeated
+                    // there; one made here is shown, or nobody could sign in.
+                    eprintln!(
+                        "{} {}  (with the token from --token or SPIDERFOOTPLUS_API_TOKEN)",
+                        ui::accent("sign in"),
+                        url.bold()
+                    );
+                } else {
+                    eprintln!(
+                        "{} {}",
+                        ui::accent("sign in"),
+                        listen::sign_in_link(&url, &t).bold()
+                    );
+                    eprintln!("{}  {t}  ({how})", ui::key("api token"));
+                }
                 eprintln!("   API clients send it as: Authorization: Bearer <token>");
                 Some(Arc::new(t))
             };
