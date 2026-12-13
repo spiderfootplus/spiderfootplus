@@ -197,7 +197,20 @@ fn a_running_scan_does_not_block_and_can_be_cancelled() {
     std::thread::sleep(Duration::from_millis(500));
     // ...does not hold up other requests,
     assert_eq!(s.request(3, "ping", json!({}))["result"], json!({}));
-    let status = s.call(4, "scan_status", json!({ "scan": "example.com" }));
+    // The scan is stored once its database is open, which on a busy
+    // machine can take longer than the pause above: ask until it is there.
+    let mut status = json!(null);
+    for attempt in 0..60 {
+        status = s.call(
+            100 + attempt,
+            "scan_status",
+            json!({ "scan": "example.com" }),
+        );
+        if text(&status).contains("still running") || text(&status).contains("finished") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
     assert!(
         text(&status).contains("still running") || text(&status).contains("finished"),
         "{status}"
