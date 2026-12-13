@@ -236,6 +236,19 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// The key a passphrase gives must never change: a key store written by
+    /// an earlier version is opened with it. A dependency update that moved
+    /// Argon2's defaults would fail here instead of locking users out.
+    #[test]
+    fn a_passphrase_always_gives_the_same_key() {
+        let key = derive_from_passphrase("correct horse battery staple", &[7u8; 16]).unwrap();
+        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            hex,
+            "799f12b9e17710824482d829835acb69f5a9355bf774c4f07342823b11b90928"
+        );
+    }
+
     #[test]
     fn machine_key_round_trip() {
         let dir = std::env::temp_dir().join(format!("bskeys-{}", uuid::Uuid::new_v4()));
