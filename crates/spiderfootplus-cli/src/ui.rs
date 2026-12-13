@@ -25,6 +25,15 @@ pub fn live_panel_active() -> bool {
     LIVE_ACTIVE.load(Ordering::Relaxed)
 }
 
+/// The full-screen `tui` takes the terminal over the same way: hold the log
+/// lines while it is up, and print them once it has given the screen back.
+pub fn hold_logs(on: bool) {
+    LIVE_ACTIVE.store(on, Ordering::Relaxed);
+    if !on {
+        release_held_logs();
+    }
+}
+
 /// Log lines written while the live panel was up, printed once it is gone.
 static HELD_LOGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 static HELD_DROPPED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1154,6 +1163,7 @@ pub fn welcome() {
     }
     rows.push(("scan a target", format!("{exe} scan example.com")));
     rows.push(("read the result", format!("{exe} report last --brief")));
+    rows.push(("browse the scans", format!("{exe} tui")));
     rows.push(("open the web UI", format!("{exe} serve")));
     rows.push(("what can run", format!("{exe} modules")));
     if !fresh {

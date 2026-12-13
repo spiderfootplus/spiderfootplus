@@ -269,6 +269,19 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Browse scans, findings and events in a full-screen terminal interface.
+    #[command(after_help = "Examples:
+  spiderfootplus tui                  # the scan list; n starts a scan
+  spiderfootplus tui last             # open the newest scan
+  spiderfootplus tui example.com      # open the newest scan of a target
+  spiderfootplus --server http://10.0.0.5:5001 tui   # read a server's scans
+
+Keys: ? lists them all. Set NO_COLOR for no colours.")]
+    Tui {
+        /// Open this scan first: `last`, a short id from `scans`, the full
+        /// id, or a target you scanned (its newest scan).
+        scan_id: Option<String>,
+    },
     /// Continue a scan that was stopped, failed or paused, keeping its results.
     Resume {
         /// Which scan: `last`, a short id from `scans` (e.g. b565f370), the

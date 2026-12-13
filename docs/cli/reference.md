@@ -55,6 +55,17 @@ spiderfootplus resume <scan-id> [--stream]     # continue a stopped scan, keepin
 events already collected and runs the modules that had not finished, appending
 new results to the same scan. A scan that already finished is left alone.
 
+## tui
+
+```sh
+spiderfootplus tui [scan-id]     # full-screen: scans, findings, events, module health, changes
+```
+
+An interactive view of the same scans, for a terminal: start a scan and follow
+it, read each finding with its evidence, filter events, mark false positives.
+`?` lists the keys. With `--server` it reads that server's scans, read-only.
+See [The terminal interface](../guides/tui.md).
+
 ## report / diff
 
 ```sh

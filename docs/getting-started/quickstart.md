@@ -35,6 +35,7 @@ spiderfootplus scan -f targets.txt          # one target per line, # for comment
 
 ```sh
 spiderfootplus scans                 # list past scans
+spiderfootplus tui                   # browse them full-screen: findings, events, changes
 spiderfootplus show <scan-id>        # status, counts, findings, module health
 spiderfootplus events <scan-id> -t IP_ADDRESS
 spiderfootplus report <scan-id>      # a shareable brief

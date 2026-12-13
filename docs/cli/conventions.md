@@ -78,6 +78,7 @@ With `--server http://host:5001` (and `--token`, or `SPIDERFOOTPLUS_SERVER` and
 of this machine's: `scan`, `scans`, `show`, `report`, `dossier`, `summarize`,
 `events`, `export`, `diff`, `delete`, `resume`, `modules` and `keys`. They read the scan
 from the server, so their output is the same as on the server's machine.
+`tui` reads the server's scans too, read-only.
 
 `watch` and `correlate` run where the database is; with `--server` they stop
 with an error. `try`, `health` and `cloud` always use this machine, and say so
