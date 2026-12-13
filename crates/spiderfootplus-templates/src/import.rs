@@ -3,8 +3,9 @@
 //! our parser does not accept verbatim.
 //!
 //! A template is refused, with the reason, when the engine cannot run all of
-//! it (another protocol, payload lists, out-of-band callbacks, a function
-//! the expression language does not have) or when it does more than observe
+//! it (a protocol other than HTTP and DNS, payload lists, out-of-band
+//! callbacks, a function the expression language does not have) or when it
+//! does more than observe
 //! (a method that changes the remote side, a tag that marks it intrusive).
 //! Nothing is dropped without a reason, and nothing loads only to check
 //! nothing.
@@ -108,7 +109,6 @@ pub fn import_dir(dir: &Path) -> (Vec<Template>, ImportReport) {
 /// Top-level sections that are another protocol, or a way of running
 /// templates the engine does not have.
 const OTHER_PROTOCOLS: &[(&str, &str)] = &[
-    ("dns", "DNS protocol"),
     ("tcp", "TCP protocol"),
     ("network", "network protocol"),
     ("ssl", "TLS protocol"),
@@ -270,6 +270,58 @@ fn fix_request(r: &mut Mapping) -> Result<(), String> {
             return Err(format!("unsupported: request field `{key}`"));
         }
     }
+    fix_matchers(r)
+}
+
+const DNS_FIELDS: &[&str] = &[
+    "name",
+    "type",
+    "matchers-condition",
+    "matchers",
+    "extractors",
+];
+
+/// A `dns` block of a public template: one question, asked the way our
+/// resolver asks (class IN, with recursion).
+fn fix_dns(r: &mut Mapping) -> Result<(), String> {
+    for (field, why) in [
+        ("payloads", "payload lists"),
+        ("attack", "payload lists"),
+        ("trace", "DNS traces"),
+        ("resolvers", "a template's own resolvers"),
+    ] {
+        if !is_off(r.get(field)) {
+            return Err(format!("unsupported: {why}"));
+        }
+        r.remove(field);
+    }
+    match r.remove("class") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(c)) if ["inet", "in", ""].contains(&c.to_ascii_lowercase().as_str()) => {
+        }
+        Some(other) => {
+            return Err(format!(
+                "unsupported: DNS class {}",
+                other.as_str().map_or(other.to_string(), str::to_string)
+            ))
+        }
+    }
+    if r.remove("recursion") == Some(Value::Bool(false)) {
+        return Err("unsupported: DNS questions without recursion".into());
+    }
+    for field in ["retries", "threads", "trace-max-recursion", "id"] {
+        r.remove(field);
+    }
+    for key in r.keys() {
+        if !DNS_FIELDS.contains(&key.as_str()) {
+            return Err(format!("unsupported: dns field `{key}`"));
+        }
+    }
+    fix_matchers(r)
+}
+
+/// The matchers and extractors of a request or question.
+fn fix_matchers(r: &mut Mapping) -> Result<(), String> {
     if let Some(Value::Array(matchers)) = r.get_mut("matchers") {
         for m in matchers.iter_mut().filter_map(Value::as_object_mut) {
             let kind = text(m.get("type"));
@@ -287,8 +339,8 @@ fn fix_request(r: &mut Mapping) -> Result<(), String> {
     if let Some(Value::Array(extractors)) = r.get_mut("extractors") {
         for x in extractors.iter_mut().filter_map(Value::as_object_mut) {
             let kind = text(x.get("type"));
-            if kind == "json" || kind == "xpath" {
-                return Err(format!("unsupported: {kind} extractors"));
+            if kind == "xpath" {
+                return Err("unsupported: xpath extractors".into());
             }
             drop_switch(x, "case-insensitive", "extractor")?;
         }
@@ -328,19 +380,33 @@ pub fn convert(src: &str) -> Result<Template, String> {
     } else {
         "requests"
     };
-    match top.get_mut(section) {
-        Some(Value::Array(requests)) if !requests.is_empty() => {
-            for r in requests {
-                let Some(r) = r.as_object_mut() else {
-                    return Err("a request is not a YAML mapping".into());
-                };
-                fix_request(r)?;
+    let mut blocks = 0;
+    for (section, fix) in [
+        (
+            section,
+            fix_request as fn(&mut Mapping) -> Result<(), String>,
+        ),
+        ("dns", fix_dns),
+    ] {
+        match top.get_mut(section) {
+            Some(Value::Array(requests)) => {
+                for r in requests {
+                    let Some(r) = r.as_object_mut() else {
+                        return Err("a request is not a YAML mapping".into());
+                    };
+                    fix(r)?;
+                    blocks += 1;
+                }
             }
+            None | Some(Value::Null) => {}
+            Some(_) => return Err(format!("`{section}` is not a list of requests")),
         }
-        _ => return Err("no http requests".into()),
+    }
+    if blocks == 0 {
+        return Err("no http requests or dns questions".into());
     }
     let t = model::from_value(doc)?;
-    if t.requests.iter().all(|r| r.matchers.is_empty()) {
+    if !t.requests.is_empty() && t.requests.iter().all(|r| r.matchers.is_empty()) {
         return Err("no matchers".into());
     }
     if t.requests
@@ -361,6 +427,53 @@ mod tests {
     }
 
     const MATCH: &str = "    matchers:\n      - type: status\n        status: [200]\n";
+
+    /// A template with one `dns` question about the host, `fields` added.
+    fn dns(fields: &str) -> String {
+        format!(
+            "id: t\ninfo:\n  name: T\n  severity: info\ndns:\n  - name: \"{{{{FQDN}}}}\"\n{fields}    matchers:\n      - type: word\n        words: [\"v=spf1\"]\n"
+        )
+    }
+
+    #[test]
+    fn imports_dns_questions_and_json_extractors() {
+        let src = r#"
+id: spf-soft
+info:
+  name: SPF record
+  author: someone
+  severity: info
+  tags: dns,spf
+dns:
+  - name: "{{FQDN}}"
+    type: txt
+    class: inet
+    recursion: true
+    retries: 3
+    matchers:
+      - type: word
+        words: ["v=spf1"]
+    extractors:
+      - type: regex
+        regex: ['v=spf1[^"]*']
+"#;
+        let t = convert(src).unwrap();
+        assert!(t.requests.is_empty());
+        assert_eq!(t.dns.len(), 1);
+        assert_eq!(t.dns[0].kind, "txt");
+        assert_eq!(t.dns[0].name, "{{FQDN}}");
+        // A question about a name under the host, with defaults.
+        let t = convert(&dns("")).unwrap();
+        assert_eq!(t.dns[0].kind, "A");
+        let under = dns("").replace("{{FQDN}}", "_dmarc.{{FQDN}}");
+        assert_eq!(convert(&under).unwrap().dns[0].name, "_dmarc.{{FQDN}}");
+
+        let t = convert(&http(&format!(
+            "  - path: [\"/api/version\"]\n{MATCH}    extractors:\n      - type: json\n        name: version\n        json: ['.build.version', '.modules[].name']\n"
+        )))
+        .unwrap();
+        assert_eq!(t.requests[0].extractors[0].json.len(), 2);
+    }
 
     #[test]
     fn imports_plain_template() {
@@ -448,7 +561,30 @@ http:
     fn refuses_what_the_engine_cannot_run_and_says_why() {
         let with = |extra: &str| http(&format!("  - path: [\"/\"]\n{extra}{MATCH}"));
         for (src, want) in [
-            ("id: x\ninfo: {name: X}\ndns:\n  - name: '{{FQDN}}'\n".to_string(), "DNS protocol"),
+            ("id: x\ninfo: {name: X}\ndns:\n  - name: '{{FQDN}}'\n".to_string(), "a dns question needs `matchers`"),
+            ("id: x\ninfo: {name: X}\ndns: []\n".to_string(), "no http requests"),
+            (dns("    type: TXT\n    recursion: false\n"), "without recursion"),
+            (dns("    type: TXT\n    class: chaos\n"), "DNS class chaos"),
+            (dns("    type: TXT\n    trace: true\n"), "DNS traces"),
+            (dns("    type: TXT\n    resolvers: [1.1.1.1]\n"), "own resolvers"),
+            (dns("    type: AXFR\n"), "record type `AXFR` is not supported"),
+            (dns("    type: TXT\n    made-up: 1\n"), "dns field `made-up`"),
+            (
+                "id: x\ninfo: {name: X}\ndns:\n  - name: 'other.example'\n    matchers:\n      - type: word\n        words: [a]\n".to_string(),
+                "does not end with `{{FQDN}}`",
+            ),
+            (
+                "id: x\ninfo: {name: X}\ndns:\n  - name: '{{RDN}}'\n    matchers:\n      - type: word\n        words: [a]\n".to_string(),
+                "uses `RDN`, which nothing sets",
+            ),
+            (
+                "id: x\ninfo: {name: X}\ndns:\n  - name: '{{FQDN}}'\n    matchers:\n      - type: word\n        part: question\n        words: [a]\n".to_string(),
+                "part `question` is not a part of a DNS answer",
+            ),
+            (
+                "id: x\ninfo: {name: X}\ndns:\n  - name: '{{FQDN}}'\n    matchers:\n      - type: status\n        status: [200]\n".to_string(),
+                "a DNS answer has no status",
+            ),
             ("id: x\ninfo: {name: X}\ntcp:\n  - host: ['{{Hostname}}']\n".to_string(), "TCP protocol"),
             ("id: x\ninfo: {name: X}\nheadless:\n  - steps: []\n".to_string(), "headless browser"),
             ("id: x\ninfo: {name: X}\nflow: http(1) && http(2)\nhttp: []\n".to_string(), "flow scripts"),
@@ -473,8 +609,12 @@ http:
                 "xpath matchers",
             ),
             (
-                http(&format!("  - path: [\"/\"]\n{MATCH}    extractors:\n      - type: json\n        json: ['.version']\n")),
-                "json extractors",
+                http(&format!("  - path: [\"/\"]\n{MATCH}    extractors:\n      - type: json\n        json: ['.items[] | select(.a)']\n")),
+                "a json extractor reads a path",
+            ),
+            (
+                http(&format!("  - path: [\"/\"]\n{MATCH}    extractors:\n      - type: xpath\n        xpath: ['/html']\n")),
+                "xpath extractors",
             ),
             (
                 http("  - path: [\"/\"]\n    matchers:\n      - type: word\n        part: interactsh_protocol\n        words: [dns]\n"),
@@ -566,8 +706,8 @@ http:
         std::fs::write(dir.join("nested/a.yml"), good("alpha")).unwrap();
         std::fs::write(dir.join("nested/deeper/dup.yaml"), good("alpha")).unwrap();
         std::fs::write(
-            dir.join("nested/dns.yaml"),
-            "id: d\ninfo: {name: D}\ndns: []\n",
+            dir.join("nested/tcp.yaml"),
+            "id: d\ninfo: {name: D}\ntcp: []\n",
         )
         .unwrap();
         std::fs::write(dir.join("broken.yaml"), "id: [1, 2").unwrap();
@@ -586,7 +726,7 @@ http:
                 .unwrap_or_default()
         };
         assert!(reason("dup.yaml").contains("already has the id `alpha`"));
-        assert!(reason("dns.yaml").contains("DNS protocol"));
+        assert!(reason("tcp.yaml").contains("TCP protocol"));
         assert!(!reason("broken.yaml").is_empty());
         // One file can be named instead of a directory.
         let (one, _) = import_dir(&dir.join("b.yaml"));

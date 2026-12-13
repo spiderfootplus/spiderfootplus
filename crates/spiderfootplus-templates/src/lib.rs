@@ -2,16 +2,20 @@
 //!
 //! The format is our own (see `model`), kept close enough to the common
 //! public format that the `import` module can convert existing template sets
-//! into it: path and raw requests, word, regex, status, size and expression
-//! (`dsl`) matchers, extractors that feed later requests. Templates load from
-//! a directory at runtime; a set of conservative defaults is compiled in.
+//! into it: path and raw requests, DNS questions, word, regex, status, size
+//! and expression (`dsl`) matchers, extractors that feed later requests.
+//! Templates load from a directory at runtime; a set of conservative
+//! defaults is compiled in.
 
+pub mod dns;
 pub mod dsl;
 pub mod engine;
 pub mod import;
+pub mod jsonpath;
 pub mod model;
 
-pub use engine::{run, Hit};
+pub use dns::{DnsAnswer, DnsRecord, Resolver};
+pub use engine::{run, run_dns, Hit};
 pub use model::{parse, Severity, Template};
 
 use std::path::Path;

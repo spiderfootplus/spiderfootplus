@@ -1,13 +1,18 @@
-//! Runs template-driven vulnerability checks against discovered web hosts.
+//! Runs template-driven vulnerability checks against discovered web hosts,
+//! and the templates' `dns` questions against discovered host names.
 //! Templates come from `spiderfootplus-templates`: the bundled defaults plus,
 //! when `templatedir` is set, the templates imported from that directory for
 //! this scan. Each hit becomes a VULNERABILITY_* event sized by severity.
 
+use crate::dns::{Dns, Setup};
 use crate::module_meta;
 use async_trait::async_trait;
 use spiderfootplus_core::{Event, Module, ModuleCtx, ModuleMeta, UseCase};
 use spiderfootplus_templates::Template;
+use std::net::IpAddr;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use tokio::sync::OnceCell;
 
 /// Longest extracted value shown in a finding, and how many per extractor.
 const SHOWN_CHARS: usize = 120;
@@ -47,6 +52,11 @@ pub fn describe(hit: &spiderfootplus_templates::Hit) -> String {
 pub struct TemplateScan {
     meta: ModuleMeta,
     templates: Arc<Vec<Template>>,
+    /// For the templates' `dns` questions; set up when the first is asked.
+    resolver: Arc<OnceCell<Dns>>,
+    servers: Vec<IpAddr>,
+    port: u16,
+    timeout: Duration,
 }
 
 impl TemplateScan {
@@ -54,17 +64,55 @@ impl TemplateScan {
         Self {
             meta: module_meta! {
                 name: "template_scan",
-                summary: "Run template-driven vulnerability checks against web hosts",
+                summary: "Run template-driven vulnerability checks against web hosts and DNS names",
                 categories: ["Crawling and Scanning"],
                 use_cases: [UseCase::Footprint, UseCase::Investigate],
                 flags: ["invasive", "slow"],
-                watched: ["LINKED_URL_INTERNAL"],
+                watched: ["LINKED_URL_INTERNAL", "INTERNET_NAME"],
                 produced: ["VULNERABILITY_CVE_CRITICAL", "VULNERABILITY_CVE_HIGH", "VULNERABILITY_CVE_MEDIUM", "VULNERABILITY_CVE_LOW", "VULNERABILITY_GENERAL"],
                 options: [("templatedir", "", "Directory of your own or imported templates to run on top of the built-in set")],
                 source: "Template checks"
             },
             templates: Arc::new(templates),
+            resolver: Arc::new(OnceCell::new()),
+            servers: crate::dns::public_servers(),
+            port: 53,
+            timeout: Duration::from_secs(4),
         }
+    }
+
+    /// Ask specific name servers the templates' `dns` questions (tests
+    /// point this at a server of their own).
+    pub fn with_nameservers(mut self, servers: Vec<IpAddr>, port: u16, timeout: Duration) -> Self {
+        self.servers = servers;
+        self.port = port;
+        self.timeout = timeout;
+        self
+    }
+
+    async fn resolver(&self) -> &Dns {
+        self.resolver
+            .get_or_init(|| async {
+                Dns::new(
+                    Setup::new(self.servers.clone())
+                        .port(self.port)
+                        .timeout(self.timeout)
+                        .attempts(2),
+                )
+            })
+            .await
+    }
+
+    async fn report(&self, hit: spiderfootplus_templates::Hit, event: &Event, ctx: &ModuleCtx) {
+        let ev = Event::new(
+            ctx.scan_id,
+            hit.severity.event_type(),
+            describe(&hit),
+            "template_scan",
+            Some(event),
+        )
+        .with_risk(hit.severity.risk());
+        ctx.emit_event(ev).await;
     }
 }
 
@@ -125,6 +173,30 @@ impl Module for TemplateScan {
     }
 
     async fn handle(&self, event: &Event, ctx: &ModuleCtx) -> anyhow::Result<()> {
+        let templates = ctx
+            .state::<ScanTemplates>()
+            .0
+            .get()
+            .cloned()
+            .unwrap_or_else(|| self.templates.clone());
+        if event.event_type == "INTERNET_NAME" {
+            // A host name: the templates' `dns` questions, once per name.
+            let host = event.data.trim().trim_end_matches('.').to_ascii_lowercase();
+            let asking: Vec<&Template> = templates.iter().filter(|t| !t.dns.is_empty()).collect();
+            if asking.is_empty() || host.is_empty() || !ctx.first_in("dns", host.clone()) {
+                return Ok(());
+            }
+            let dns = self.resolver().await;
+            for tpl in asking {
+                if ctx.is_cancelled() {
+                    break;
+                }
+                for hit in spiderfootplus_templates::run_dns(tpl, &host, dns).await {
+                    self.report(hit, event, ctx).await;
+                }
+            }
+            return Ok(());
+        }
         // Act once per host root to avoid re-running every template on every URL.
         let Ok(u) = url::Url::parse(&event.data) else {
             return Ok(());
@@ -136,26 +208,12 @@ impl Module for TemplateScan {
             Some(p) => format!("{}://{}:{p}", u.scheme(), u.host_str().unwrap_or_default()),
             None => format!("{}://{}", u.scheme(), u.host_str().unwrap_or_default()),
         };
-        let templates = ctx
-            .state::<ScanTemplates>()
-            .0
-            .get()
-            .cloned()
-            .unwrap_or_else(|| self.templates.clone());
-        for tpl in templates.iter() {
+        for tpl in templates.iter().filter(|t| !t.requests.is_empty()) {
             if ctx.is_cancelled() {
                 break;
             }
             for hit in spiderfootplus_templates::run(tpl, &base, &ctx.http).await {
-                let ev = Event::new(
-                    ctx.scan_id,
-                    hit.severity.event_type(),
-                    describe(&hit),
-                    "template_scan",
-                    Some(event),
-                )
-                .with_risk(hit.severity.risk());
-                ctx.emit_event(ev).await;
+                self.report(hit, event, ctx).await;
             }
         }
         Ok(())

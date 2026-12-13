@@ -1,10 +1,14 @@
-//! Template execution against one base URL.
+//! Template execution against one base URL, or one host name.
 //!
 //! Every request goes to the scan target through the shared HTTP client, so
 //! the proxy, the scope and the per-host limit apply. A request that would
 //! leave the target, or whose placeholders cannot be filled in, is not sent.
+//! A `dns` question goes through the resolver the caller hands in, and is
+//! only asked about the host or a name under it.
 
+use crate::dns::{DnsAnswer, Resolver};
 use crate::dsl::{self, Value};
+use crate::jsonpath;
 use crate::model::*;
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -18,6 +22,8 @@ pub struct Hit {
     pub template_id: String,
     pub name: String,
     pub severity: Severity,
+    /// Where it fired: the URL that was fetched, or for a `dns` question the
+    /// name and record type that were asked.
     pub matched_url: String,
     pub extracted: BTreeMap<String, Vec<String>>,
     /// Names of the named matchers that passed.
@@ -33,7 +39,7 @@ pub async fn run(tpl: &Template, base: &str, http: &HttpClient) -> Vec<Hit> {
     let mut vars = target.vars();
     // Template variables, each after the ones it uses.
     for name in variable_order(&tpl.variables).unwrap_or_default() {
-        let view = View {
+        let view: View = View {
             vars: &vars,
             answers: &[],
         };
@@ -48,6 +54,81 @@ pub async fn run(tpl: &Template, base: &str, http: &HttpClient) -> Vec<Hit> {
         hits.extend(got);
         if fired && tpl.stop_at_first_match {
             break;
+        }
+    }
+    hits
+}
+
+/// Ask the template's `dns` questions about `host` (e.g. "www.example.com").
+/// Returns a hit per question that fires. A question no server answered is
+/// not a hit, whatever its matchers say.
+pub async fn run_dns(tpl: &Template, host: &str, dns: &dyn Resolver) -> Vec<Hit> {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if tpl.dns.is_empty() || host.is_empty() || host.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    let mut vars: BTreeMap<String, String> = DNS_BUILTINS
+        .iter()
+        .map(|k| (k.to_string(), host.clone()))
+        .collect();
+    let nothing: [(usize, DnsAnswer); 0] = [];
+    for name in variable_order(&tpl.variables).unwrap_or_default() {
+        let view = View {
+            vars: &vars,
+            answers: &nothing,
+        };
+        // One built from a URL placeholder has no value here, and the
+        // question that needs it is not asked.
+        if let Some(value) = fill(&tpl.variables[name], &view) {
+            vars.insert(name.to_string(), value);
+        }
+    }
+    let under_host = format!(".{host}");
+    let mut hits = Vec::new();
+    for req in &tpl.dns {
+        let asked = fill(
+            &req.name,
+            &View {
+                vars: &vars,
+                answers: &nothing,
+            },
+        );
+        let Some(name) = asked.map(|n| n.trim().trim_end_matches('.').to_ascii_lowercase()) else {
+            continue;
+        };
+        // The scan target, or a name under it: nothing else is asked about.
+        if name != host && !name.ends_with(&under_host) {
+            continue;
+        }
+        let kind = req.kind.to_ascii_uppercase();
+        let Ok(answer) = dns.query(&name, &kind).await else {
+            continue;
+        };
+        let answers = [(1, answer)];
+        let (reported, kept) = extract(
+            &req.extractors,
+            &View {
+                vars: &vars,
+                answers: &answers,
+            },
+        );
+        vars.extend(kept);
+        let view = View {
+            vars: &vars,
+            answers: &answers,
+        };
+        if let Some(matchers) = matches(&req.matchers, &req.matchers_condition, &view) {
+            hits.push(Hit {
+                template_id: tpl.id.clone(),
+                name: tpl.info.name.clone(),
+                severity: tpl.info.severity,
+                matched_url: format!("{name} ({kind} record)"),
+                extracted: reported,
+                matchers,
+            });
+            if tpl.stop_at_first_match {
+                break;
+            }
         }
     }
     hits
@@ -129,12 +210,48 @@ fn build_url(base: &str, path: &str) -> String {
 
 // ---- what a matcher can read ------------------------------------------------
 
+/// One answer as matchers and extractors read it, whatever protocol gave it.
+trait Answer {
+    /// A part every answer of this protocol has (`body`, `rcode`).
+    fn fixed(&self, name: &str) -> Option<Cow<'_, str>>;
+    /// A header by the name expressions use. Only HTTP has them.
+    fn header(&self, _name: &str) -> Option<&str> {
+        None
+    }
+    /// The HTTP status.
+    fn status(&self) -> Option<u16> {
+        None
+    }
+}
+
+impl Answer for Response {
+    fn fixed(&self, name: &str) -> Option<Cow<'_, str>> {
+        fixed(self, name)
+    }
+    fn header(&self, name: &str) -> Option<&str> {
+        header(self, name)
+    }
+    fn status(&self) -> Option<u16> {
+        Some(self.status)
+    }
+}
+
+impl Answer for DnsAnswer {
+    fn fixed(&self, name: &str) -> Option<Cow<'_, str>> {
+        match name {
+            "answer" | "body" | "raw" | "all" => Some(Cow::Owned(self.text())),
+            "rcode" => Some(Cow::Borrowed(self.rcode.as_str())),
+            _ => None,
+        }
+    }
+}
+
 /// The values in reach while one request block runs: the target's and the
 /// template's variables, what extractors found, and the answers so far
 /// (each with its 1-based position in the block).
-struct View<'a> {
+struct View<'a, A = Response> {
     vars: &'a BTreeMap<String, String>,
-    answers: &'a [(usize, Response)],
+    answers: &'a [(usize, A)],
 }
 
 fn headers_text(r: &Response) -> String {
@@ -187,26 +304,26 @@ fn fixed<'r>(r: &'r Response, name: &str) -> Option<Cow<'r, str>> {
     })
 }
 
-impl<'a> View<'a> {
-    fn current(&self) -> Option<&'a Response> {
+impl<'a, A: Answer> View<'a, A> {
+    fn current(&self) -> Option<&'a A> {
         self.answers.last().map(|(_, r)| r)
     }
 
-    fn answer(&self, n: usize) -> Option<&'a Response> {
+    fn answer(&self, n: usize) -> Option<&'a A> {
         self.answers.iter().find(|(i, _)| *i == n).map(|(_, r)| r)
     }
 
     /// The text a name stands for, or `None` when nothing sets it.
     fn text(&self, name: &str) -> Option<Cow<'a, str>> {
-        if let Some(found) = self.current().and_then(|r| fixed(r, name)) {
+        if let Some(found) = self.current().and_then(|r| r.fixed(name)) {
             return Some(found);
         }
         if let Some((stem, n)) = numbered(name) {
             if let Some(r) = self.answer(n) {
-                if let Some(found) = fixed(r, stem) {
+                if let Some(found) = r.fixed(stem) {
                     return Some(found);
                 }
-                if let Some(h) = header(r, stem) {
+                if let Some(h) = r.header(stem) {
                     return Some(Cow::Borrowed(h));
                 }
             }
@@ -215,7 +332,7 @@ impl<'a> View<'a> {
             return Some(Cow::Borrowed(v.as_str()));
         }
         self.current()
-            .and_then(|r| header(r, &name.to_ascii_lowercase()))
+            .and_then(|r| r.header(&name.to_ascii_lowercase()))
             .map(Cow::Borrowed)
     }
 
@@ -239,7 +356,7 @@ impl<'a> View<'a> {
 
 /// `text` with every `{{ }}` filled in. `None` when one cannot be: the
 /// request it belongs to is then not sent.
-fn fill(text: &str, view: &View) -> Option<String> {
+fn fill<A: Answer>(text: &str, view: &View<A>) -> Option<String> {
     if !text.contains("{{") {
         return Some(text.to_string());
     }
@@ -376,7 +493,7 @@ async fn run_block(
         };
         answers.push((i + 1, resp));
         let (reported, kept) = extract(
-            req,
+            &req.extractors,
             &View {
                 vars: &*vars,
                 answers: &answers,
@@ -388,7 +505,8 @@ async fn run_block(
             None
         } else {
             matches(
-                req,
+                &req.matchers,
+                &req.matchers_condition,
                 &View {
                     vars: &*vars,
                     answers: &answers,
@@ -415,7 +533,7 @@ async fn run_block(
             vars: &*vars,
             answers: &answers,
         };
-        if let Some(names) = matches(req, &view) {
+        if let Some(names) = matches(&req.matchers, &req.matchers_condition, &view) {
             hits.push(hit(&answers[answers.len() - 1].1.final_url, found, names));
         }
     }
@@ -443,14 +561,18 @@ fn pattern(src: &str) -> Option<Regex> {
 }
 
 /// The names of the matchers that passed when the block fires, else `None`.
-fn matches(req: &Request, view: &View) -> Option<Vec<String>> {
-    if req.matchers.is_empty() || view.current().is_none() {
+fn matches<A: Answer>(
+    matchers: &[Matcher],
+    condition: &str,
+    view: &View<A>,
+) -> Option<Vec<String>> {
+    if matchers.is_empty() || view.current().is_none() {
         return None;
     }
-    let all = req.matchers_condition.eq_ignore_ascii_case("and");
+    let all = condition.eq_ignore_ascii_case("and");
     let mut names = Vec::new();
     let mut any_true = false;
-    for m in &req.matchers {
+    for m in matchers {
         let r = match_one(m, view);
         if all && !r {
             return None;
@@ -475,13 +597,16 @@ fn combine<T>(items: &[T], all: bool, mut test: impl FnMut(&T) -> Option<bool>) 
     Some(all && !items.is_empty())
 }
 
-fn match_one(m: &Matcher, view: &View) -> bool {
+fn match_one<A: Answer>(m: &Matcher, view: &View<A>) -> bool {
     let all = m.condition.eq_ignore_ascii_case("and");
     // A part the answer does not have, a pattern that does not compile, an
     // expression that cannot be evaluated: no match, and `negative` does not
     // turn that into one.
     let result = match m.kind {
-        MatcherKind::Status => view.current().map(|r| m.status.contains(&r.status)),
+        MatcherKind::Status => view
+            .current()
+            .and_then(|r| r.status())
+            .map(|s| m.status.contains(&s)),
         MatcherKind::Size => view.part(&m.part).map(|hay| m.size.contains(&hay.len())),
         MatcherKind::Word => view.part(&m.part).and_then(|hay| {
             let hay = if m.case_insensitive {
@@ -534,10 +659,10 @@ type Extracted = (BTreeMap<String, Vec<String>>, Vec<(String, String)>);
 
 /// What the extractors find in the current answer: the values to report,
 /// and the named values later requests and expressions can use.
-fn extract(req: &Request, view: &View) -> Extracted {
+fn extract<A: Answer>(extractors: &[Extractor], view: &View<A>) -> Extracted {
     let mut reported = BTreeMap::new();
     let mut kept = Vec::new();
-    for (i, ex) in req.extractors.iter().enumerate() {
+    for (i, ex) in extractors.iter().enumerate() {
         let mut vals: Vec<String> = Vec::new();
         match ex.kind {
             ExtractorKind::Regex => {
@@ -554,7 +679,16 @@ fn extract(req: &Request, view: &View) -> Extracted {
                 let Some(r) = view.current() else { continue };
                 for key in &ex.kval {
                     let key = key.trim().to_ascii_lowercase().replace('-', "_");
-                    vals.extend(header(r, &key).map(str::to_string));
+                    vals.extend(r.header(&key).map(str::to_string));
+                }
+            }
+            ExtractorKind::Json => {
+                // An answer that is not JSON has nothing at any path.
+                let hay = view.part(&ex.part).unwrap_or_default();
+                if let Ok(doc) = serde_json::from_str::<serde_json::Value>(hay.trim()) {
+                    for path in ex.json.iter().filter_map(|p| jsonpath::compile(p).ok()) {
+                        vals.extend(path.find(&doc));
+                    }
                 }
             }
             ExtractorKind::Dsl => {

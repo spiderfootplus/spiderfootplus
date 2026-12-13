@@ -380,6 +380,74 @@ async fn nothing_is_extracted_when_the_matchers_do_not_fire() {
     assert!(run(&t, &base, &client()).await.is_empty());
 }
 
+/// A JSON answer read by path: named values, every element of a list, a
+/// value kept for the next request, and an answer that is not JSON.
+#[tokio::test]
+async fn json_extractors_read_paths_out_of_a_json_answer() {
+    let (base, seen) = serve(|req| match req.target.as_str() {
+        "/api/status" => answer(
+            200,
+            r#" {"build": {"version": "2.4.1", "commit": null},
+                 "modules": [{"name": "auth", "on": true}, {"name": "billing", "on": false}],
+                 "node": 7} "#,
+        ),
+        "/api/nodes/7" => answer(200, r#"{"role": "primary"}"#),
+        _ => answer(200, "<html>not json</html>"),
+    })
+    .await;
+    let t = tpl(r#"  - path: ["/api/status"]
+    matchers:
+      - type: status
+        status: [200]
+    extractors:
+      - type: json
+        name: version
+        json: ['.build.version']
+      - type: json
+        name: modules
+        json: ['.modules[] | .name', '.modules[0].on']
+      - type: json
+        name: node
+        internal: true
+        json: ['.node']
+      - type: json
+        name: commit
+        json: ['.build.commit', '.missing.deeper']
+  - path: ["/api/nodes/{{node}}"]
+    matchers:
+      - type: dsl
+        dsl: ['compare_versions(version, "< 2.5.0")']
+    extractors:
+      - type: json
+        name: role
+        json: ['.role']
+  - path: ["/page"]
+    matchers:
+      - type: status
+        status: [200]
+    extractors:
+      - type: json
+        name: nothing
+        json: ['.a']
+"#);
+    let hits = run(&t, &base, &client()).await;
+    assert_eq!(hits.len(), 3, "{hits:?}");
+    let first = &hits[0].extracted;
+    assert_eq!(first["version"], ["2.4.1"]);
+    assert_eq!(first["modules"], ["auth", "billing", "true"]);
+    // Kept for the next request, not reported; null and absent give nothing.
+    assert!(!first.contains_key("node") && !first.contains_key("commit"));
+    assert_eq!(hits[1].extracted["role"], ["primary"]);
+    assert!(hits[2].extracted.is_empty());
+    let targets: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| s.target.clone())
+        .collect();
+    assert_eq!(targets, ["/api/status", "/api/nodes/7", "/page"]);
+}
+
 // ---- expressions ----------------------------------------------------------
 
 #[tokio::test]
@@ -849,7 +917,9 @@ fn a_template_the_engine_cannot_run_in_full_is_refused_with_the_reason() {
         // Extractors.
         (with("  - path: [\"/\"]\n    extractors:\n      - type: regex\n        regex: ['a(b)']\n        group: 2\n"), "has no group 2"),
         (with("  - path: [\"/\"]\n    extractors:\n      - type: kval\n"), "needs `kval`"),
-        (with("  - path: [\"/\"]\n    extractors:\n      - type: json\n        json: ['.a']\n"), "unknown"),
+        (with("  - path: [\"/\"]\n    extractors:\n      - type: xpath\n        xpath: ['/a']\n"), "unknown"),
+        (with("  - path: [\"/\"]\n    extractors:\n      - type: json\n"), "needs `json`"),
+        (with("  - path: [\"/\"]\n    extractors:\n      - type: json\n        json: ['.a | keys']\n"), "a json extractor reads a path"),
     ] {
         let err = parse(&src).expect_err(want);
         assert!(err.contains(want), "wanted {want:?}, got {err:?}\n{src}");
