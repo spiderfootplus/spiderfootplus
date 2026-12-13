@@ -891,6 +891,6 @@ tcp:
         .map(|e| (e.event_type, e.data))
         .collect();
     assert_eq!(out.len(), 1, "{out:#?}");
-    assert_eq!(out[0].0, "VULNERABILITY_GENERAL", "{out:#?}");
+    assert_eq!(out[0].0, "VULNERABILITY_CVE_MEDIUM", "{out:#?}");
     assert!(out[0].1.contains("192.0.2.7:23 (banner)"), "{out:#?}");
 }
