@@ -209,6 +209,78 @@ async fn cert_intel_reports_certificates() {
 }
 
 #[tokio::test]
+async fn cert_intel_reads_the_second_source_when_crtsh_is_down() {
+    let (base, seen) = serve(vec![
+        status("output=json", 503),
+        json("/v1/issuances", "certspotter", "issuances.json"),
+    ])
+    .await;
+    let (res, ev) = run(
+        "cert_intel",
+        "example.com",
+        "DOMAIN_NAME",
+        "example.com",
+        &[
+            ("api_base", &base),
+            ("fallback_base", &base),
+            ("retries", "0"),
+        ],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert!(
+        t.get("INTERNET_NAME")
+            .is_some_and(|v| v.contains(&"mail.example.com")),
+        "{t:?}"
+    );
+    let notes = t.get("RAW_RIR_DATA").cloned().unwrap_or_default();
+    assert!(
+        notes.iter().any(|n| n.contains("Cert Spotter instead")),
+        "{notes:?}"
+    );
+    // `spiderfootplus health` reads "unavailable" as a degraded source.
+    assert!(
+        !notes.iter().any(|n| n.contains("unavailable")),
+        "{notes:?}"
+    );
+    assert!(seen
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|u| u.contains("expand=issuer")));
+}
+
+#[tokio::test]
+async fn cert_intel_says_so_when_both_sources_are_down() {
+    let (base, _) = serve(vec![
+        status("output=json", 503),
+        status("/v1/issuances", 429),
+    ])
+    .await;
+    let (res, ev) = run(
+        "cert_intel",
+        "example.com",
+        "DOMAIN_NAME",
+        "example.com",
+        &[
+            ("api_base", &base),
+            ("fallback_base", &base),
+            ("retries", "0"),
+        ],
+    )
+    .await;
+    res.unwrap();
+    let t = by_type(&ev);
+    assert!(!t.contains_key("INTERNET_NAME"), "{t:?}");
+    assert!(
+        t.get("RAW_RIR_DATA")
+            .is_some_and(|v| v.iter().any(|n| n.contains("sources unavailable"))),
+        "{t:?}"
+    );
+}
+
+#[tokio::test]
 async fn asn_map_finds_the_announcing_as() {
     let (base, _) = serve(vec![json("network-info", "asn_map", "network-info.json")]).await;
     let (res, ev) = run(
@@ -846,7 +918,9 @@ async fn a_failing_source_is_reported() {
             "example.com",
             "DOMAIN_NAME",
             "example.com",
-            &["api_base"],
+            // Both of its sources: with one left alone it would be asked
+            // for real, and answer.
+            &["api_base", "fallback_base"],
         ),
         ("asn_map", "1.1.1.1", "IP_ADDRESS", "1.1.1.1", &["api_base"]),
         ("geoip", "1.1.1.1", "IP_ADDRESS", "1.1.1.1", &["api_base"]),
@@ -954,7 +1028,9 @@ async fn discover() {
             "example.com",
             "DOMAIN_NAME",
             "example.com",
-            &["api_base"],
+            // Both of its sources: with one left alone it would be asked
+            // for real, and answer.
+            &["api_base", "fallback_base"],
         ),
         ("asn_map", "1.1.1.1", "IP_ADDRESS", "1.1.1.1", &["api_base"]),
         ("geoip", "1.1.1.1", "IP_ADDRESS", "1.1.1.1", &["api_base"]),

@@ -237,6 +237,12 @@ pub(crate) fn source_answer(
         200..=299 => Ok(Some(r)),
         404 => Ok(None),
         429 => anyhow::bail!("{source} rate-limited this scan (HTTP 429)"),
+        // The service is up and said no: it wants a key it was not given, or
+        // it turns away this address or automated clients. Trying again in
+        // the same scan will not help, so say which it is.
+        s @ (401 | 403) => anyhow::bail!(
+            "{source} refused the request (HTTP {s}): it needs a key it was not given, or it does not serve this address or automated clients"
+        ),
         s => anyhow::bail!("{source} returned HTTP {s}"),
     }
 }

@@ -236,6 +236,98 @@ async fn fetch(ctx: &ModuleCtx, url: &str) -> Option<Vec<Row>> {
     None
 }
 
+/// One issuance as Cert Spotter returns it with `expand=dns_names` and
+/// `expand=issuer`.
+#[derive(Deserialize, Debug, Default)]
+struct SpotterIssuance {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    dns_names: Vec<String>,
+    #[serde(default)]
+    not_before: String,
+    #[serde(default)]
+    issuer: Option<SpotterIssuer>,
+}
+
+#[derive(Deserialize, Debug, Default)]
+struct SpotterIssuer {
+    #[serde(default)]
+    friendly_name: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// A page of Cert Spotter issuances as crt.sh-shaped rows, and the id to ask
+/// for the next page after. None when the body is not a list of issuances.
+pub fn parse_certspotter(body: &str) -> Option<(Vec<Row>, Option<String>)> {
+    let page: Vec<SpotterIssuance> = serde_json::from_str(body).ok()?;
+    let last = page
+        .last()
+        .map(|i| i.id.clone())
+        .filter(|id| !id.is_empty());
+    let rows = page
+        .into_iter()
+        .map(|i| {
+            let issuer = i.issuer.unwrap_or_default();
+            Row {
+                name_value: i.dns_names.join("\n"),
+                not_before: i.not_before,
+                // The friendly name ("Let's Encrypt") reads better than the
+                // DN; `clean_issuer` leaves a value without CN= or O= alone.
+                issuer_name: if issuer.friendly_name.is_empty() {
+                    issuer.name
+                } else {
+                    issuer.friendly_name
+                },
+            }
+        })
+        .collect();
+    Some((rows, last))
+}
+
+/// The same certificates from Cert Spotter, for when crt.sh does not answer.
+/// Without a key Cert Spotter allows only a few requests, so this reads a
+/// small number of pages and keeps what it got if it is cut short. None when
+/// it gave nothing at all.
+async fn fetch_certspotter(ctx: &ModuleCtx, domain: &str) -> Option<Vec<Row>> {
+    let base = ctx
+        .opt("fallback_base")
+        .filter(|s| !s.is_empty())?
+        .trim_end_matches('/');
+    let pages = ctx.opt_usize("fallback_pages", 3).max(1);
+    let mut rows: Vec<Row> = Vec::new();
+    let mut answered = false;
+    let mut after: Option<String> = None;
+    for _ in 0..pages {
+        if ctx.is_cancelled() {
+            break;
+        }
+        let mut url = format!(
+            "{base}/v1/issuances?domain={domain}&include_subdomains=true&expand=dns_names&expand=issuer"
+        );
+        if let Some(a) = &after {
+            url.push_str(&format!("&after={a}"));
+        }
+        let Ok(resp) = ctx.http.get(&url).await else {
+            break;
+        };
+        if resp.status != 200 {
+            break;
+        }
+        let Some((page, last)) = parse_certspotter(&resp.body) else {
+            break;
+        };
+        answered = true;
+        rows.extend(page);
+        match last {
+            Some(id) => after = Some(id),
+            None => break, // an empty page: no more results
+        }
+    }
+    answered.then_some(rows)
+}
+
 /// Per-scan sets (on the `ModuleCtx`): `"domain"` holds registered domains already
 /// queried against CT (one query each); `"flagged"` holds hosts already raised as a
 /// sensitive-disclosure finding (dedup across the CT path and the discovered-host path).
@@ -256,7 +348,9 @@ static META: once_cell::sync::Lazy<ModuleMeta> = once_cell::sync::Lazy::new(|| {
             ("max_hosts", "1000", "Stop after this many distinct hostnames"),
             ("retries", "3", "Retry this many times when the CT source is overloaded"),
             ("exclude_expired", "true", "Skip expired certificates (smaller, more reliable query)"),
-            ("api_base", "https://crt.sh", "Certificate-transparency search base URL")
+            ("api_base", "https://crt.sh", "Certificate-transparency search base URL"),
+            ("fallback_base", "https://api.certspotter.com", "Second certificate-transparency source, read when the first does not answer (empty: none)"),
+            ("fallback_pages", "3", "Read at most this many result pages from the second source")
         ],
         source: "https://crt.sh"
     }
@@ -318,19 +412,39 @@ impl CertIntel {
         };
         let url = format!("{base}/?q=%25.{domain}&output=json{exclude}");
 
-        let Some(rows) = fetch(ctx, &url).await else {
-            // Say so in the results: an outage must not read as "no
-            // certificates", and `spiderfootplus health` keys off this note.
-            ctx.emit(
-                "RAW_RIR_DATA",
-                format!(
-                    "certificate-transparency source unavailable for {domain}; certificate intelligence skipped for this scan"
-                ),
-                event,
-            )
-            .await;
-            tracing::warn!(scan = %ctx.scan_id, "cert_intel: CT source unavailable for {domain}");
-            return Ok(());
+        let rows = match fetch(ctx, &url).await {
+            Some(rows) => rows,
+            // crt.sh is often overloaded. The same logs can be read from
+            // Cert Spotter, so one source being down does not cost the scan
+            // its certificate findings.
+            None => match fetch_certspotter(ctx, &domain).await {
+                Some(rows) => {
+                    ctx.emit(
+                        "RAW_RIR_DATA",
+                        format!(
+                            "crt.sh did not answer for {domain}; certificate intelligence read from Cert Spotter instead"
+                        ),
+                        event,
+                    )
+                    .await;
+                    rows
+                }
+                None => {
+                    // Say so in the results: an outage must not read as "no
+                    // certificates", and `spiderfootplus health` keys off
+                    // this note.
+                    ctx.emit(
+                        "RAW_RIR_DATA",
+                        format!(
+                            "certificate-transparency sources unavailable for {domain}; certificate intelligence skipped for this scan"
+                        ),
+                        event,
+                    )
+                    .await;
+                    tracing::warn!(scan = %ctx.scan_id, "cert_intel: CT sources unavailable for {domain}");
+                    return Ok(());
+                }
+            },
         };
 
         let facts = distill(&rows, &domain);
@@ -409,6 +523,30 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1].name_value, "vpn.example.com");
         assert_eq!(parse_crtsh("nonsense").len(), 0);
+    }
+
+    #[test]
+    fn certspotter_page_becomes_rows() {
+        let body = r#"[
+            {"id":"7","dns_names":["vpn.example.com","*.example.com"],"not_before":"2026-10-20T00:00:00Z",
+             "issuer":{"friendly_name":"Let's Encrypt","name":"C=US, O=Let's Encrypt, CN=R11"}},
+            {"id":"9","dns_names":["a.example.com"],"not_before":"2026-01-01T00:00:00Z",
+             "issuer":{"friendly_name":"","name":"C=US, O=DigiCert Inc, CN=DigiCert G2"}},
+            {"id":"12"}
+        ]"#;
+        let (rows, last) = parse_certspotter(body).unwrap();
+        assert_eq!(last.as_deref(), Some("12"));
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].name_value, "vpn.example.com\n*.example.com");
+        let f = distill(&rows, "example.com");
+        assert_eq!(f["vpn.example.com"].issuer, "Let's Encrypt");
+        assert_eq!(f["a.example.com"].issuer, "DigiCert G2");
+        let now = NaiveDate::from_ymd_opt(2026, 10, 28).unwrap();
+        assert!(is_recent(&f["vpn.example.com"].newest, now, 30));
+
+        // An empty page ends the paging; anything else is not an answer.
+        assert_eq!(parse_certspotter("[]").unwrap().1, None);
+        assert!(parse_certspotter(r#"{"code":"rate_limited"}"#).is_none());
     }
 
     #[test]

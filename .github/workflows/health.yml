@@ -48,7 +48,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          cp health.json "$RUNNER_TEMP/health.json"
+          # Move it, do not copy it: the status branch tracks a health.json of
+          # its own, and git refuses to switch onto it over an untracked file
+          # of the same name.
+          mv health.json "$RUNNER_TEMP/health.json"
           if git ls-remote --exit-code --heads origin status >/dev/null; then
             git fetch --depth 1 origin status
             git switch status
@@ -82,7 +85,7 @@ jobs:
             echo "| status | module | input | detail |"
             echo "| --- | --- | --- | --- |"
             jq -r '.results[] | select(.status != "ok" and .status != "skipped")
-              | "| \(.status) | `\(.module)` | `\(.input)` | \((.detail // "") | gsub("\\|"; "/") | .[0:160]) |"' health.json
+              | "| \(.status) | `\(.module)` | `\(.input)` | \((.detail // "") | gsub("\\|"; "/") | .[0:160]) |"' "$RUNNER_TEMP/health.json"
             echo
             echo "_Updated $(date -u '+%F %H:%M') UTC by the module-health workflow._"
           } > body.md
