@@ -155,7 +155,7 @@ impl Module for TlsCert {
         ctx.emit(
             "SSL_CERTIFICATE_RAW",
             format!(
-                "subject: {subject}\nissuer: {issuer}\nnot_after: {expires}\nserial: {}",
+                "subject: {subject}\nissuer: {issuer}\nnot_after: {expires}\nserial: {}\nhost: {host}:{port}",
                 cert.raw_serial_as_string()
             ),
             &issued,

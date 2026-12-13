@@ -12,7 +12,7 @@ spiderfootplus providers --category dns  # by category
 ## At a glance
 
 - **75** providers tracked
-- Status: 69 alive · 4 degraded · 2 dead
+- Status: 70 alive · 3 degraded · 2 dead
 - Access: 12 free · 41 freemium · 20 paid-only
 - Free tier or trial today: 51 yes · 10 limited · 14 no
 
@@ -143,7 +143,7 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [Censys](https://search.censys.io/) | degraded | freemium | limited | Migrated to the Censys Platform API in 2024; legacy Search API deprecated. Free tier is small and rate-limited — module needs porting to the new API. |
+| [Censys](https://platform.censys.io/) | alive | freemium | limited | Platform API (the Search API is gone). A free account can look hosts up, one request at a time. Native module `censys`. |
 | [Onyphe](https://www.onyphe.io/) | alive | freemium | limited | Free tier exists but was tightened; heavy use is paid. |
 | [Shodan](https://www.shodan.io/) | alive | paid | no | One-time paid membership unlocks the API; free lookups are minimal. Native module `shodan`. |
 
@@ -164,7 +164,7 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Access | Free tier | Notes |
 | --- | --- | --- | --- | --- |
-| [IPinfo](https://ipinfo.io/) | alive | freemium | yes | Generous free tier (50k/mo). |
+| [IPinfo](https://ipinfo.io/) | alive | freemium | yes | The Lite lookup is free without a request limit; city and kind of address need a paid plan. Native module `ipinfo`. |
 | [Ipregistry](https://ipregistry.co/) | alive | freemium | yes | Free tier (100k complimentary) then paid. |
 | [ipapi (ip-api)](https://ipapi.com/) | alive | freemium | yes | Free for non-commercial; commercial is paid. |
 | [ipapi.com](https://ipapi.com/) | alive | freemium | yes | APILayer; small free tier. |
@@ -176,7 +176,7 @@ spiderfootplus providers --category dns  # by category
 | --- | --- | --- | --- | --- |
 | [AbuseIPDB](https://www.abuseipdb.com/) | alive | freemium | yes | Free tier 1k checks/day with an account. Native module `abuseipdb`. |
 | [FraudGuard](https://fraudguard.io/) | alive | freemium | yes | Free tier 1k/mo. |
-| [GreyNoise](https://greynoise.io/) | alive | freemium | limited | Enterprise API is paid; Community API is free (see greynoise_community). |
+| [GreyNoise](https://greynoise.io/) | alive | freemium | limited | The full IP lookup is paid (native module `greynoise`); the Community lookup is free (native module `ip_noise`). |
 | [GreyNoise Community](https://greynoise.io/) | alive | free | yes | Free community endpoint, rate-limited. |
 | [Project Honey Pot](https://www.projecthoneypot.org/) | alive | free | yes | Free http:BL key. |
 
@@ -344,7 +344,6 @@ spiderfootplus providers --category dns  # by category
 
 | Provider | Status | Why |
 | --- | --- | --- |
-| Censys | degraded | Migrated to the Censys Platform API in 2024; legacy Search API deprecated. Free tier is small and rate-limited — module needs porting to the new API. |
 | FullContact | degraded | Pivoted to enterprise identity resolution; self-serve person-enrichment free tier is gone. Sales-led only. |
 | JsonWHOIS | degraded | Low activity; confirm it is still maintained before relying on it. |
 | Bing Shared IP | dead | Bing Search APIs retired by Microsoft (2023). No replacement — retire this module. |

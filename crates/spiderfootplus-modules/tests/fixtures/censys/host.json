@@ -1,0 +1,79 @@
+{
+  "result": {
+    "resource": {
+      "ip": "192.88.99.1",
+      "location": {
+        "continent": "Europe",
+        "country": "Netherlands",
+        "country_code": "NL",
+        "city": "Amsterdam",
+        "postal_code": "1012",
+        "timezone": "Europe/Amsterdam",
+        "province": "North Holland",
+        "coordinates": {
+          "latitude": 52.374,
+          "longitude": 4.8897
+        }
+      },
+      "autonomous_system": {
+        "asn": 64500,
+        "description": "EXAMPLE-HOSTING",
+        "bgp_prefix": "192.88.99.0/24",
+        "name": "EXAMPLE-HOSTING",
+        "country_code": "NL"
+      },
+      "operating_system": {
+        "vendor": "Canonical",
+        "product": "Ubuntu Linux",
+        "version": "22.04",
+        "source": "OPENSSH"
+      },
+      "services": [
+        {
+          "port": 22,
+          "protocol": "SSH",
+          "transport_protocol": "tcp",
+          "scan_time": "2026-12-10T03:21:55Z",
+          "banner": "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6\r\n",
+          "software": [
+            {
+              "vendor": "OpenBSD",
+              "product": "OpenSSH",
+              "version": "8.9p1",
+              "source": "OPENSSH"
+            }
+          ]
+        },
+        {
+          "port": 23,
+          "protocol": "TELNET",
+          "transport_protocol": "tcp",
+          "scan_time": "2026-12-09T18:02:11Z",
+          "banner": "Ubuntu 22.04 LTS\r\nlogin: "
+        },
+        {
+          "port": 443,
+          "protocol": "HTTP",
+          "transport_protocol": "tcp",
+          "scan_time": "2026-12-10T07:44:01Z",
+          "software": [
+            {
+              "vendor": "nginx",
+              "product": "nginx",
+              "version": "1.24.0",
+              "source": "HTTP_HEADER"
+            }
+          ]
+        },
+        {
+          "port": 53,
+          "protocol": "DNS",
+          "transport_protocol": "udp",
+          "scan_time": "2026-12-08T22:10:40Z"
+        }
+      ],
+      "service_count": 4
+    },
+    "extensions": {}
+  }
+}

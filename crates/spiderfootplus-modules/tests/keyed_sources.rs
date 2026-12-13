@@ -25,6 +25,8 @@ const KEY: &str = "test-key-7f3a9c2e";
 enum Auth {
     /// In this request header.
     Header(&'static str),
+    /// In the `Authorization` header, as a bearer token.
+    Bearer,
     /// As this query parameter.
     Query(&'static str),
     /// The service answers without one.
@@ -90,6 +92,12 @@ async fn serve(auth: Auth, routes: Vec<Route>) -> (String, Arc<Mutex<Vec<String>
                     Auth::Query(param) => target
                         .split(['?', '&'])
                         .any(|kv| kv == format!("{param}={KEY}")),
+                    Auth::Bearer => head.lines().skip(1).any(|line| {
+                        line.split_once(':').is_some_and(|(k, v)| {
+                            k.trim().eq_ignore_ascii_case("authorization")
+                                && v.trim() == format!("Bearer {KEY}")
+                        })
+                    }),
                     Auth::Header(name) => head.lines().skip(1).any(|line| {
                         line.split_once(':').is_some_and(|(k, v)| {
                             k.trim().eq_ignore_ascii_case(name) && v.trim() == KEY
@@ -530,8 +538,186 @@ async fn abuseipdb_is_quiet_below_the_threshold_and_for_whitelisted_addresses() 
 }
 
 #[tokio::test]
+async fn censys_reads_a_host_record() {
+    let (base, seen) = serve(
+        Auth::Bearer,
+        vec![json(
+            "/v3/global/asset/host/192.88.99.1",
+            "censys",
+            "host.json",
+        )],
+    )
+    .await;
+    let (res, ev) = run(
+        "censys",
+        "192.88.99.1",
+        "IP_ADDRESS",
+        "192.88.99.1",
+        &[("api_base", &base), ("api_key", KEY)],
+    )
+    .await;
+    res.unwrap();
+    let got = by_type(&ev);
+    assert_eq!(
+        got["TCP_PORT_OPEN"],
+        ["192.88.99.1:22", "192.88.99.1:23", "192.88.99.1:443"]
+    );
+    assert_eq!(got["UDP_PORT_OPEN"], ["192.88.99.1:53"]);
+    // In the form the port scan writes, on one line.
+    assert_eq!(
+        got["TCP_PORT_OPEN_BANNER"],
+        [
+            "192.88.99.1:22 SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6",
+            "192.88.99.1:23 Ubuntu 22.04 LTS login:"
+        ]
+    );
+    assert_eq!(
+        got["SOFTWARE_USED"],
+        ["OpenBSD OpenSSH 8.9p1", "nginx 1.24.0"]
+    );
+    assert_eq!(
+        got["OPERATING_SYSTEM"],
+        ["192.88.99.1: Canonical Ubuntu Linux 22.04"]
+    );
+    assert_eq!(ev.len(), 9, "{ev:?}");
+    no_key_in(&ev, &seen, false);
+}
+
+#[tokio::test]
+async fn censys_brackets_an_ipv6_address_and_names_the_organisation() {
+    let ip = "2606:4700:4700::1111";
+    let (base2, seen2) = serve(
+        Auth::Header("X-Organization-ID"),
+        vec![json(
+            "/v3/global/asset/host/2606:4700",
+            "censys",
+            "host.json",
+        )],
+    )
+    .await;
+    let (res, ev) = run(
+        "censys",
+        ip,
+        "IPV6_ADDRESS",
+        ip,
+        &[
+            ("api_base", &base2),
+            ("api_key", KEY),
+            ("organization_id", KEY),
+            ("skip_cdn", "false"),
+        ],
+    )
+    .await;
+    res.unwrap();
+    let got = by_type(&ev);
+    assert!(
+        got["TCP_PORT_OPEN"].contains(&"[2606:4700:4700::1111]:22"),
+        "{got:?}"
+    );
+    assert_eq!(seen2.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn greynoise_reports_what_a_malicious_address_was_seen_doing() {
+    let (base, seen) = serve(
+        Auth::Header("key"),
+        vec![
+            json("/v3/ip/192.88.99.1", "greynoise", "malicious.json"),
+            json("/v3/ip/192.88.99.2", "greynoise", "service.json"),
+        ],
+    )
+    .await;
+    let (res, ev) = run(
+        "greynoise",
+        "192.88.99.1",
+        "IP_ADDRESS",
+        "192.88.99.1",
+        &[("api_base", &base), ("api_key", KEY)],
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0].event_type, "MALICIOUS_IPADDR");
+    assert_eq!(
+        ev[0].data,
+        "[greynoise] 192.88.99.1 was seen scanning the internet and is classified malicious (last seen 2026-12-01; tags: Mirai, Telnet Bruteforcer; tried: CVE-2017-17215, CVE-2023-1389)"
+    );
+    assert!(ev[0].risk > 0);
+    no_key_in(&ev, &seen, false);
+
+    // A known service that was never seen scanning is context, not a finding.
+    let (res, ev) = run(
+        "greynoise",
+        "192.88.99.2",
+        "IP_ADDRESS",
+        "192.88.99.2",
+        &[("api_base", &base), ("api_key", KEY)],
+    )
+    .await;
+    res.unwrap();
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0].event_type, "IP_NOISE_CONTEXT");
+    assert_eq!(
+        ev[0].data,
+        "192.88.99.2 — known business service (Example Public DNS)"
+    );
+    assert_eq!(ev[0].risk, 0);
+}
+
+#[tokio::test]
+async fn ipinfo_reads_the_lite_and_the_core_lookup() {
+    let (base, seen) = serve(
+        Auth::Bearer,
+        vec![
+            json("/lite/192.88.99.1", "ipinfo", "lite.json"),
+            json("/lookup/192.88.99.1", "ipinfo", "core.json"),
+        ],
+    )
+    .await;
+    let (res, ev) = run(
+        "ipinfo",
+        "192.88.99.1",
+        "IP_ADDRESS",
+        "192.88.99.1",
+        &[("api_base", &base), ("api_key", KEY)],
+    )
+    .await;
+    res.unwrap();
+    let got = by_type(&ev);
+    assert_eq!(got["GEOINFO"], ["192.88.99.1: Netherlands"]);
+    assert_eq!(got["BGP_AS_MEMBER"], ["AS64500"]);
+    assert_eq!(got["BGP_AS_OWNER"], ["AS64500 Example Hosting B.V."]);
+    assert_eq!(seen.lock().unwrap().as_slice(), ["/lite/192.88.99.1"]);
+    no_key_in(&ev, &seen, false);
+
+    let (res, ev) = run(
+        "ipinfo",
+        "192.88.99.1",
+        "IP_ADDRESS",
+        "192.88.99.1",
+        &[("api_base", &base), ("api_key", KEY), ("plan", "core")],
+    )
+    .await;
+    res.unwrap();
+    let got = by_type(&ev);
+    assert_eq!(
+        got["GEOINFO"],
+        ["192.88.99.1: Amsterdam, North Holland, Netherlands (hosting)"]
+    );
+    assert_eq!(got["BGP_AS_MEMBER"], ["AS64500"]);
+}
+
+#[tokio::test]
 async fn private_addresses_are_never_sent_to_a_source() {
-    for module in ["abuseipdb", "alienvault", "shodan", "virustotal"] {
+    for module in [
+        "abuseipdb",
+        "alienvault",
+        "censys",
+        "greynoise",
+        "ipinfo",
+        "shodan",
+        "virustotal",
+    ] {
         let auth = if module == "shodan" {
             Auth::Query("key")
         } else {
@@ -947,6 +1133,9 @@ const KEYED: &[(&str, Auth, &str, &str)] = &[
         "example.com",
     ),
     ("abuseipdb", Auth::Header("Key"), "IP_ADDRESS", "1.1.1.1"),
+    ("censys", Auth::Bearer, "IP_ADDRESS", "1.1.1.1"),
+    ("greynoise", Auth::Header("key"), "IP_ADDRESS", "1.1.1.1"),
+    ("ipinfo", Auth::Bearer, "IP_ADDRESS", "1.1.1.1"),
     (
         "hunter",
         Auth::Header("X-API-KEY"),
@@ -983,6 +1172,9 @@ async fn every_keyed_module_is_covered_here() {
         "urlscan",
         "alienvault",
         "abuseipdb",
+        "censys",
+        "greynoise",
+        "ipinfo",
         "hunter",
         "projectdiscovery",
         "leakix",

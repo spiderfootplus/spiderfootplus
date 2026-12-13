@@ -326,6 +326,43 @@ refused.
 - `tcp` entries run apart from the `http` and `dns` entries of the same
   template.
 
+## Certificates
+
+A template's `ssl` entries read the certificate a host served:
+
+```yaml
+id: certificate-from-internal-ca
+info:
+  name: Certificate issued by the internal CA on a public host
+  severity: low
+ssl:
+  - matchers:
+      - type: word
+        part: issuer
+        words: ["Example Corp Internal CA"]
+    extractors:
+      - type: regex
+        name: expires
+        part: not_after
+        regex: ['^[0-9-]+']
+```
+
+The parts are `subject`, `issuer`, `not_after` (the expiry, RFC 3339) and
+`serial`; `certificate` (also `body`, `raw`, `all`: the default) is all of
+them, one `name: value` line each. The placeholders are `{{Host}}`,
+`{{Port}}` and `{{Hostname}}` (the two together). `word`, `regex`, `size`
+and `dsl` matchers and `regex` and `dsl` extractors work as they do for
+HTTP.
+
+- No connection is opened for an `ssl` entry. It reads the certificate the
+  `tls_cert` module reported (`SSL_CERTIFICATE_RAW`), so it needs a scan
+  that includes `tls_cert`, and it sees the port that module asks (443
+  unless its `port` option says otherwise). An entry cannot name an address
+  or a TLS version to try.
+- Expired, expiring, mismatched and self-signed certificates are already
+  reported by `tls_cert` and `tls_health`; a template is for what is
+  particular to you, such as an issuer or a name that should not be there.
+
 ## Avoid false positives
 
 Single-page apps return `200` with HTML for almost any path. Always pair a status
