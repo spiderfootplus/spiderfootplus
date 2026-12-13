@@ -76,10 +76,12 @@ In this order:
 2. **Benchmark results on more targets.** The comparison in
    `docs/benchmarks` is scripted (`scripts/benchmark/bench.py`); the page
    still reports one target.
-3. **More of the public template format.** DNS questions and `json`
-   extractors are in. TLS and TCP are not: they open their own sockets, so
-   they belong in a module that `--strict` drops. Templates that report on
-   extraction alone are not in either.
+3. **More of the public template format.** DNS questions, `json`
+   extractors and `tcp` entries that read a port's banner are in. Not in:
+   `tcp` entries that send data and TLS entries (they open their own
+   sockets, so they belong in a module that `--strict` drops), importing
+   `tcp` templates from public sets, and templates that report on
+   extraction alone.
 4. **The event types no native module produces yet.** 148 of the 187 are
    produced natively. Most of the rest have no source that still works
    without payment (defacement archives, paste sites, job titles, leaked

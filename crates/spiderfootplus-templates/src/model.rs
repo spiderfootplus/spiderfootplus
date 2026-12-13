@@ -1,10 +1,11 @@
 //! The template format.
 //!
 //! A template is a YAML file: an `id`, `info` (name, severity, tags), and one
-//! or more `http` requests, `dns` questions, or both. An `http` request
-//! sends HTTP to the scan target (a list of `path`s, or whole requests
-//! written out under `raw`); a `dns` question asks for one record type at
-//! the host or a name under it. `matchers` (and optional `extractors`) are
+//! or more `http` requests, `dns` questions or `tcp` entries. An `http`
+//! request sends HTTP to the scan target (a list of `path`s, or whole
+//! requests written out under `raw`); a `dns` question asks for one record
+//! type at the host or a name under it; a `tcp` entry reads what an open
+//! port said when the port scan connected to it. `matchers` (and optional `extractors`) are
 //! then applied to the answer. A template "fires" when its matchers pass.
 //! Severity maps to VULNERABILITY_CVE_* / VULNERABILITY_GENERAL events.
 //!
@@ -34,6 +35,14 @@ pub const DNS_BUILTINS: &[&str] = &["FQDN", "Host", "Hostname"];
 /// so a matcher without a `part` reads it.
 pub const DNS_PARTS: &[&str] = &["answer", "rcode", "body", "raw", "all"];
 
+/// The placeholders a `tcp` entry has: the address the port is on, the
+/// address with the port, and the port.
+pub const TCP_BUILTINS: &[&str] = &["Host", "Hostname", "Port"];
+
+/// The parts of what a port said. They are all the banner, so a matcher
+/// without a `part` reads it.
+pub const TCP_PARTS: &[&str] = &["banner", "data", "body", "raw", "all"];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Template {
@@ -49,6 +58,10 @@ pub struct Template {
     /// what one finds is not in reach of the other.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dns: Vec<DnsRequest>,
+    /// What an open TCP port said when it was connected to, read by these
+    /// entries. Nothing is sent to the port for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tcp: Vec<TcpRequest>,
     /// Stop after the first request block that fires.
     #[serde(default, rename = "stop-at-first-match")]
     pub stop_at_first_match: bool,
@@ -140,6 +153,21 @@ pub struct Request {
     /// names a numbered part.
     #[serde(default, rename = "req-condition")]
     pub req_condition: bool,
+}
+
+/// What to look for in the banner of an open TCP port.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TcpRequest {
+    /// The ports this entry reads. Empty: any port.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
+    #[serde(default = "default_condition", rename = "matchers-condition")]
+    pub matchers_condition: String,
+    #[serde(default)]
+    pub matchers: Vec<Matcher>,
+    #[serde(default)]
+    pub extractors: Vec<Extractor>,
 }
 
 /// One question asked of DNS, and what to look for in the answer.
@@ -490,6 +518,53 @@ pub fn check(t: &Template) -> Result<(), String> {
     }
     for (i, r) in t.dns.iter().enumerate() {
         check_dns(r, &dns_names).map_err(|e| format!("dns question {}: {e}", i + 1))?;
+    }
+    for (i, r) in t.tcp.iter().enumerate() {
+        check_tcp(r).map_err(|e| format!("tcp entry {}: {e}", i + 1))?;
+    }
+    Ok(())
+}
+
+/// A `tcp` entry: matchers and extractors over the banner of a port, and
+/// nothing a banner does not have.
+fn check_tcp(r: &TcpRequest) -> Result<(), String> {
+    and_or("matchers-condition", &r.matchers_condition)?;
+    if r.ports.contains(&0) {
+        return Err("port 0 is not a port".into());
+    }
+    if r.matchers.is_empty() {
+        return Err("a tcp entry needs `matchers`".into());
+    }
+    let tcp_part = |part: &str| -> Result<(), String> {
+        let p = part.trim().to_ascii_lowercase();
+        if TCP_PARTS.contains(&p.as_str()) {
+            Ok(())
+        } else {
+            Err(format!(
+                "part `{part}` is not a part of a banner ({})",
+                TCP_PARTS.join(", ")
+            ))
+        }
+    };
+    for (i, m) in r.matchers.iter().enumerate() {
+        let at = |e: String| format!("matcher {}: {e}", i + 1);
+        check_matcher(m).map_err(at)?;
+        if m.kind == MatcherKind::Status {
+            return Err(at("a banner has no status".into()));
+        }
+        if m.kind != MatcherKind::Dsl {
+            tcp_part(&m.part).map_err(at)?;
+        }
+    }
+    for (i, x) in r.extractors.iter().enumerate() {
+        let at = |e: String| format!("extractor {}: {e}", i + 1);
+        check_extractor(x).map_err(at)?;
+        match x.kind {
+            ExtractorKind::Kval => return Err(at("a banner has no headers".into())),
+            ExtractorKind::Json => return Err(at("a banner is not JSON".into())),
+            ExtractorKind::Regex => tcp_part(&x.part).map_err(at)?,
+            ExtractorKind::Dsl => {}
+        }
     }
     Ok(())
 }

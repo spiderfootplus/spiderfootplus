@@ -62,6 +62,72 @@ pub async fn run(tpl: &Template, base: &str, http: &HttpClient) -> Vec<Hit> {
 /// Ask the template's `dns` questions about `host` (e.g. "www.example.com").
 /// Returns a hit per question that fires. A question no server answered is
 /// not a hit, whatever its matchers say.
+/// Read the banner of one open port with a template's `tcp` entries.
+/// `address` is the port as the scan names it (`192.0.2.7:22`,
+/// `[2001:db8::7]:22`). Nothing is sent anywhere: the banner was collected
+/// by whoever found the port open.
+pub fn run_tcp(tpl: &Template, address: &str, banner: &str) -> Vec<Hit> {
+    let address = address.trim();
+    let Some((host, port)) = address.rsplit_once(':') else {
+        return Vec::new();
+    };
+    let Ok(port) = port.parse::<u16>() else {
+        return Vec::new();
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if tpl.tcp.is_empty() || host.is_empty() || port == 0 || banner.is_empty() {
+        return Vec::new();
+    }
+    let mut vars: BTreeMap<String, String> = BTreeMap::from([
+        ("Host".to_string(), host.to_string()),
+        ("Hostname".to_string(), address.to_string()),
+        ("Port".to_string(), port.to_string()),
+    ]);
+    let nothing: [(usize, Banner); 0] = [];
+    for name in variable_order(&tpl.variables).unwrap_or_default() {
+        let view = View {
+            vars: &vars,
+            answers: &nothing,
+        };
+        if let Some(value) = fill(&tpl.variables[name], &view) {
+            vars.insert(name.to_string(), value);
+        }
+    }
+    let answers = [(1, Banner(banner))];
+    let mut hits = Vec::new();
+    for req in &tpl.tcp {
+        if !req.ports.is_empty() && !req.ports.contains(&port) {
+            continue;
+        }
+        let (reported, kept) = extract(
+            &req.extractors,
+            &View {
+                vars: &vars,
+                answers: &answers,
+            },
+        );
+        vars.extend(kept);
+        let view = View {
+            vars: &vars,
+            answers: &answers,
+        };
+        if let Some(matchers) = matches(&req.matchers, &req.matchers_condition, &view) {
+            hits.push(Hit {
+                template_id: tpl.id.clone(),
+                name: tpl.info.name.clone(),
+                severity: tpl.info.severity,
+                matched_url: format!("{address} (banner)"),
+                extracted: reported,
+                matchers,
+            });
+            if tpl.stop_at_first_match {
+                break;
+            }
+        }
+    }
+    hits
+}
+
 pub async fn run_dns(tpl: &Template, host: &str, dns: &dyn Resolver) -> Vec<Hit> {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if tpl.dns.is_empty() || host.is_empty() || host.contains(char::is_whitespace) {
@@ -233,6 +299,15 @@ impl Answer for Response {
     }
     fn status(&self) -> Option<u16> {
         Some(self.status)
+    }
+}
+
+/// What a port said when it was connected to.
+struct Banner<'a>(&'a str);
+
+impl Answer for Banner<'_> {
+    fn fixed(&self, name: &str) -> Option<Cow<'_, str>> {
+        TCP_PARTS.contains(&name).then_some(Cow::Borrowed(self.0))
     }
 }
 

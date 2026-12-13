@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Templates can read port banners. A `tcp` entry applies its matchers and
+  extractors to what an open port said when the port scan connected to it
+  (`TCP_PORT_OPEN_BANNER`), on the ports it names or on any port. Nothing
+  is sent to the port and no connection is opened for it, so `--strict`
+  and `--proxy` are unaffected; an entry that would send data is refused.
+  `template_scan` now also watches `TCP_PORT_OPEN_BANNER`. With only the
+  built-in templates, which have no `tcp` entries, it does nothing more
+  than before.
+
 ## [0.13.0] - 2026-12-13
 
 ### Added
