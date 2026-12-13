@@ -206,6 +206,46 @@ async fn every_api_route_needs_the_token() {
 }
 
 #[tokio::test]
+async fn the_stream_takes_a_token_the_way_a_browser_sends_it() {
+    // A token the operator chose can hold any character: the secret a hosting
+    // platform generates is base64, with + / and =. The header carries it as
+    // it is; the web UI percent-encodes it into the stream's address.
+    let token = "kY+7/Zq=&x";
+    let app = App::with_token(Some(token)).await;
+    let stream = format!("/api/scans/{NOWHERE}/stream");
+    // Signed in, so the answer is about the scan, which does not exist.
+    let r = app.send(Method::GET, &stream, Some(token), None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text());
+    let encoded = format!("{stream}?token=kY%2B7%2FZq%3D%26x");
+    let r = app.send(Method::GET, &encoded, None, None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text());
+    for wrong in ["?token=wrong", "?token=", "?token=kY+7/Zq=&x", ""] {
+        let r = app
+            .send(Method::GET, &format!("{stream}{wrong}"), None, None)
+            .await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{wrong}");
+    }
+}
+
+#[tokio::test]
+async fn the_health_check_needs_no_token_and_tells_nothing() {
+    // What a hosting platform asks to learn that the server is up. It holds
+    // no secret, so the answer must not depend on one or give anything away.
+    let app = App::new().await;
+    for token in [None, Some("wrong"), Some(TOKEN)] {
+        let r = app.send(Method::GET, "/healthz", token, None).await;
+        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(r.text(), "ok\n");
+        assert_eq!(r.headers[header::CACHE_CONTROL], "no-store");
+    }
+    // It is a path of its own, not a way into the API.
+    let r = app.send(Method::GET, "/healthz/x", None, None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = app.send(Method::POST, "/healthz", None, None).await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
 async fn a_read_only_token_reads_and_cannot_change() {
     let app = App::new().await;
     let made = app

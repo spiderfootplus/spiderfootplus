@@ -135,6 +135,8 @@ jobs:
           }
           retry docker build -t "$image:$VERSION" -t "$image:latest" .
           docker run --rm "$image:$VERSION" --version
+          # It must come up as a server the way a deployment expects.
+          bash scripts/image-smoke.sh "$image:$VERSION"
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           retry docker push "$image:$VERSION"
           retry docker push "$image:latest"
@@ -171,6 +173,7 @@ jobs:
           docker run --rm "$image:$VERSION-legacy" --version
           # The legacy modules must load inside the image, not only build.
           docker run --rm "$image:$VERSION-legacy" modules | grep -c '\[py' | awk '{ if ($1 < 150) { print "only " $1 " legacy modules loaded"; exit 1 } }'
+          bash scripts/image-smoke.sh "$image:$VERSION-legacy"
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           retry docker push "$image:$VERSION-legacy"
           retry docker push "$image:legacy"

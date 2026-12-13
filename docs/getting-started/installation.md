@@ -47,7 +47,20 @@ cargo install --locked spiderfootplus
 docker run --rm -v "$PWD:/data" ghcr.io/spiderfootplus/spiderfootplus scan example.com -p quick
 ```
 
-The scan database and reports are written to the mounted folder.
+The scan database and reports are written to the mounted folder, as the user
+who owns it.
+
+With no command the image starts the web UI and API, with its data in a
+volume:
+
+```sh
+docker run -d --name spiderfootplus -p 127.0.0.1:5001:5001 -v spiderfootplus:/data \
+  ghcr.io/spiderfootplus/spiderfootplus
+docker logs spiderfootplus      # the sign-in link
+```
+
+[Deploying to a server or the cloud](../guides/deploying.md) covers Docker
+Compose with HTTPS, Railway, Render and Fly.io.
 
 The `legacy` tag adds Python and the [legacy modules](../guides/legacy-modules.md),
 already loaded:

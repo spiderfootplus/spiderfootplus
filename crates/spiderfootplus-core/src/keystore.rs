@@ -47,11 +47,16 @@ pub fn is_reserved(name: &str) -> bool {
     RESERVED.iter().any(|r| r.eq_ignore_ascii_case(name))
 }
 
-/// Spiderfootplus's configuration folder (key store, saved profiles).
+/// Spiderfootplus's configuration folder (key store, saved profiles, the
+/// per-user config file): `SPIDERFOOTPLUS_CONFIG_DIR`, else the per-user one.
+/// The Docker image sets the variable, so the folder is in its data volume.
 pub fn default_dir() -> Result<PathBuf> {
+    if let Some(d) = std::env::var_os("SPIDERFOOTPLUS_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(d));
+    }
     directories::ProjectDirs::from("", "", "spiderfootplus")
         .map(|pd| pd.config_dir().to_path_buf())
-        .context("could not resolve a configuration directory")
+        .context("could not resolve a configuration directory; set SPIDERFOOTPLUS_CONFIG_DIR")
 }
 
 impl Keystore {

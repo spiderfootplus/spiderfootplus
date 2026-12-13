@@ -198,7 +198,7 @@ spiderfootplus                        # no command: a short welcome with the fir
 spiderfootplus init [--force]         # first-run setup: starter config + readiness check + next steps
 spiderfootplus config                 # which config file and database are in use, and the settings
 spiderfootplus config --init          # just write a starter config file
-spiderfootplus serve [-b addr] [--no-auth] [--token t] [--new-token]
+spiderfootplus serve [-b addr] [--public-url url] [--no-auth] [--token t] [--new-token]
 spiderfootplus mcp                    # run as an MCP server over stdio (for AI agents)
 spiderfootplus doctor                 # check this machine's specs and suggest settings
 spiderfootplus completions <shell>    # bash | zsh | fish | powershell | elvish
@@ -253,6 +253,18 @@ modules with keys, monitors, when the data sources were last checked:
 `spiderfootplus health` on the same database, is kept across restarts.
 Monitors keep a history of their runs, and **Send test alert** posts a signed
 sample to the webhook so you can check it arrives.
+
+**On a server.** `-b` (or `SPIDERFOOTPLUS_BIND`) is the address to listen on.
+Without a port (`-b 0.0.0.0`) the port is the `PORT` environment variable,
+which hosting platforms set, else 5001. `--public-url` (or
+`SPIDERFOOTPLUS_PUBLIC_URL`) is the address people open when it is not the
+one the server listens on, behind a reverse proxy or on a hosting platform;
+it goes in the sign-in link and in the links monitor alerts carry. `GET
+/healthz` answers `ok` without a token, for a platform's health check. When
+the output is not a terminal, a token you set with `--token` or
+`SPIDERFOOTPLUS_API_TOKEN` is not written to it; a token the server made
+still is. The Docker image runs `serve` by default:
+[Deploying to a server or the cloud](../guides/deploying.md).
 
 `init` is the friendly way to start: it writes `spiderfootplus.yaml` to your
 configuration folder (unless one exists; `--force` overwrites), checks the

@@ -51,8 +51,46 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   held a form (`inspect_pages`, 25 by default) and reports the forms,
   sign-in pages, uploads, Flash, Java applets and site software it finds
   there.
+- Deploying the server is one step. The Docker image starts the web UI and
+  API when it is given no command, and keeps everything in `/data`: the
+  scan database, the API keys and the sign-in token. `compose.yaml` runs it
+  on a machine of your own, with HTTPS from Caddy under `--profile https`;
+  `render.yaml` is a Render Blueprint (with a Deploy to Render button),
+  `fly.toml` a Fly.io app, and `railway.json` Railway's settings for a
+  deploy of this repository. See
+  [Deploying to a server or the cloud](docs/guides/deploying.md).
+- `serve` listens where a hosting platform expects. `--bind` can also be set
+  as `SPIDERFOOTPLUS_BIND`, and an address without a port (`0.0.0.0`) takes
+  the port from the `PORT` variable, else 5001. `--public-url`
+  (`SPIDERFOOTPLUS_PUBLIC_URL`) is the address people open when it differs
+  from the one the server listens on; it goes in the sign-in link and in
+  the links monitor alerts carry. On Render, Railway and Fly.io it is read
+  from the platform.
+- `GET /healthz` answers `ok` without a token, for a platform's or a load
+  balancer's health check. It says nothing about the server.
+- `SPIDERFOOTPLUS_CONFIG_DIR` names the folder of the key store, saved
+  profiles and per-user config file. The Docker image sets it to
+  `/data/config`, so API keys set on the Settings page and the sign-in
+  token survive a new container.
 
 ### Changed
+- The Docker image runs `serve` by default; with no command it used to
+  print the help. A command given to it runs as before (`docker run …
+  scan example.com`). The container starts as root only to see who owns
+  `/data`, then runs as that owner: the unprivileged user (10001) as
+  before for a Docker volume or no volume, your own user for a folder
+  mounted from the host, root for a volume that belongs to root, which is
+  what most hosting platforms attach. It never changes who owns a file;
+  `docker run --user 10001:10001` skips the step. The images no longer
+  declare `VOLUME /data`: mount one yourself, or the data goes with the
+  container.
+- When its output is not a terminal, `serve` does not write a token set
+  with `--token` or `SPIDERFOOTPLUS_API_TOKEN` to it, so the token stays
+  out of a platform's logs. A token the server made is still printed.
+- A `SPIDERFOOTPLUS_*` variable set to nothing is treated as not set.
+  Before, an empty `SPIDERFOOTPLUS_DATABASE` or `SPIDERFOOTPLUS_PROXY`
+  replaced the setting with an empty one, and an empty
+  `SPIDERFOOTPLUS_API_KEY_<MODULE>` counted as a key.
 - `template_scan` also watches `INTERNET_NAME`, for the templates' `dns`
   questions. With only the built-in templates, which ask none, it does
   nothing more than before.
@@ -61,6 +99,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   address or automated clients), instead of a bare status code.
 
 ### Fixed
+- A sign-in token with characters such as `+`, `/` or `=` (the secrets a
+  hosting platform generates are base64) was refused on a scan's live
+  stream, so a running scan's page did not update, and the sign-in link
+  could carry it wrongly. The stream reads the token the way the browser
+  encodes it, and the link encodes it.
+- An empty `SPIDERFOOTPLUS_API_TOKEN` started the server with an empty
+  token. It now means no token was given, so one is made; the API never
+  accepts an empty token; and a token shorter than 16 characters on an
+  address other machines can reach gets a warning.
 - The nightly module-health workflow failed at its publishing step since
   2026-12-07, because the report it had just written blocked the switch to
   the `status` branch. The report is moved out of the working tree first.

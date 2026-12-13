@@ -90,6 +90,19 @@ docker run --rm -v "$PWD:/data" ghcr.io/spiderfootplus/spiderfootplus scan examp
 The `:legacy` tag is the same image with Python and the 209 legacy modules
 loaded (`ghcr.io/spiderfootplus/spiderfootplus:legacy`).
 
+**On a server or in the cloud**: with no command the image runs the web UI
+and API, with its data in `/data`.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/spiderfootplus/spiderfootplus/main/compose.yaml
+docker compose up -d && docker compose logs spiderfootplus   # prints the sign-in link
+```
+
+[Deploying to a server or the cloud](docs/guides/deploying.md) has HTTPS,
+Railway, Render and Fly.io.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/spiderfootplus/spiderfootplus)
+
 **From source**:
 
 ```sh

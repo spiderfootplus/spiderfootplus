@@ -624,10 +624,19 @@ does the same on a schedule.")]
     #[command(after_help = "Examples:
   spiderfootplus serve                       # prints a sign-in link for the browser
   spiderfootplus serve -b 0.0.0.0:5001       # reachable from other machines; keep the token
+  spiderfootplus serve -b 0.0.0.0 --public-url https://scans.example.com   # behind a proxy
   spiderfootplus scans --server http://127.0.0.1:5001   # then read its scans from here")]
     Serve {
-        #[arg(short, long, default_value = "127.0.0.1:5001")]
-        bind: String,
+        /// Address to listen on [default: 127.0.0.1:5001]. Without a port
+        /// (`-b 0.0.0.0`) the port is the PORT environment variable, which
+        /// hosting platforms set, else 5001.
+        #[arg(short, long, env = "SPIDERFOOTPLUS_BIND", value_name = "ADDR")]
+        bind: Option<String>,
+        /// The address people open the web UI at, when it is not the one the
+        /// server listens on (behind a reverse proxy, on a hosting platform).
+        /// It goes in the sign-in link and in the links alerts carry.
+        #[arg(long, env = "SPIDERFOOTPLUS_PUBLIC_URL", value_name = "URL")]
+        public_url: Option<String>,
         /// Turn the API token off. Only allowed on 127.0.0.1, ::1 or localhost.
         #[arg(long)]
         no_auth: bool,
