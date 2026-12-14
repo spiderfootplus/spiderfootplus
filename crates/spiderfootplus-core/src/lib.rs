@@ -26,6 +26,7 @@ pub mod providers;
 pub mod registry;
 pub mod scan;
 pub mod scope;
+pub mod spiderfoot_db;
 pub mod store;
 pub mod target;
 pub mod types;

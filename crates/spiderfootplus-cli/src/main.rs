@@ -19,7 +19,9 @@ mod ui;
 mod watch;
 
 use anyhow::Context;
-use args::{Cli, CloudAction, Cmd, KeysAction, McpAction, ProfilesAction, UseCaseArg};
+use args::{
+    Cli, CloudAction, Cmd, ImportSource, KeysAction, McpAction, ProfilesAction, UseCaseArg,
+};
 use clap::{CommandFactory, Parser};
 use diff::PrintDiff;
 use spiderfootplus_core::{
@@ -148,6 +150,199 @@ fn serve_token(rotate: bool) -> (String, String) {
             t,
             format!("new: could not be saved ({e:#}), so it changes on restart"),
         ),
+    }
+}
+
+/// `import spiderfoot`: copy the scans (and, with `--keys`, the saved API
+/// keys) of a SpiderFoot database into the local database and key store.
+async fn import_spiderfoot(
+    database: &std::path::Path,
+    path: Option<PathBuf>,
+    only: Vec<String>,
+    keys: bool,
+    no_scans: bool,
+    list: bool,
+    json: bool,
+) -> anyhow::Result<()> {
+    use colored::Colorize;
+    use spiderfootplus_core::spiderfoot_db::{self, Outcome, SpiderfootDb};
+
+    let path = match path {
+        Some(p) => p,
+        None => SpiderfootDb::default_path()
+            .filter(|p| p.is_file())
+            .context(
+                "no SpiderFoot database at ~/.spiderfoot/spiderfoot.db; \
+                 give the path to your spiderfoot.db",
+            )?,
+    };
+    let db = SpiderfootDb::open(&path).await?;
+    let mut scans = db.scans().await?;
+    if !only.is_empty() {
+        let named = |s: &spiderfoot_db::SourceScan, w: &str| {
+            s.guid.eq_ignore_ascii_case(w) || s.name.eq_ignore_ascii_case(w)
+        };
+        if let Some(missing) = only.iter().find(|w| !scans.iter().any(|s| named(s, w))) {
+            anyhow::bail!(
+                "no scan `{missing}` in {} (`--list` shows the scans it holds)",
+                path.display()
+            );
+        }
+        scans.retain(|s| only.iter().any(|w| named(s, w)));
+    }
+    let saved = db.saved_keys().await?;
+    let key_names: Vec<&str> = saved.keys.iter().map(|(m, _)| m.as_str()).collect();
+
+    if list {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "file": path, "scans": scans,
+                    "keys": key_names, "keys_not_importable": saved.other,
+                }))?
+            );
+            return Ok(());
+        }
+        for s in &scans {
+            println!(
+                "{}  {}  {:<13} {:>7} events  {}{}",
+                s.guid.cyan(),
+                s.created
+                    .map(|d| d.format("%Y-%m-%d").to_string())
+                    .unwrap_or_else(|| "          ".into()),
+                s.status,
+                s.events,
+                s.target,
+                if s.name.is_empty() || s.name == s.target {
+                    String::new()
+                } else {
+                    format!("  ({})", s.name)
+                }
+            );
+        }
+        ui::count(scans.len(), "scans");
+        if !key_names.is_empty() {
+            eprintln!("saved API keys: {}", key_names.join(", "));
+        }
+        return Ok(());
+    }
+
+    let mut results = Vec::new();
+    let (mut copied, mut already) = (0usize, 0usize);
+    if !no_scans {
+        let store = Store::open(database).await?;
+        for s in &scans {
+            let outcome = db.import_scan(s, &store).await?;
+            match &outcome {
+                Outcome::Imported(done) => {
+                    copied += 1;
+                    if !json {
+                        println!(
+                            "{}  {}  {}, {}{}",
+                            done.scan_id.to_string()[..8].cyan(),
+                            s.target,
+                            counted(done.events, "event"),
+                            counted(done.findings, "finding"),
+                            if done.merged > 0 {
+                                format!(" ({} merged)", counted(done.merged, "repeated row"))
+                            } else {
+                                String::new()
+                            }
+                        );
+                    }
+                }
+                Outcome::AlreadyImported { scan_id } => {
+                    already += 1;
+                    if !json {
+                        println!(
+                            "{}  {}  already imported",
+                            scan_id.to_string()[..8].cyan(),
+                            s.target
+                        );
+                    }
+                }
+            }
+            results.push(serde_json::json!({
+                "spiderfoot_id": s.guid, "target": s.target, "outcome": outcome,
+            }));
+        }
+    }
+    let key_report = if keys {
+        let mut keystore = spiderfootplus_core::Keystore::open()?;
+        Some(spiderfoot_db::store_keys(&mut keystore, &saved)?)
+    } else {
+        None
+    };
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "file": path, "scans": results, "keys": key_report,
+            }))?
+        );
+        return Ok(());
+    }
+    if !no_scans {
+        eprintln!(
+            "{} {} from {}{}",
+            ui::accent("imported"),
+            counted(copied, "scan"),
+            path.display(),
+            if already > 0 {
+                format!("; {already} already here")
+            } else {
+                String::new()
+            }
+        );
+        if copied > 0 {
+            eprintln!(
+                "  {} scans   lists them; {} show <id>   opens one",
+                ui::invoked_as(),
+                ui::invoked_as()
+            );
+        }
+    }
+    match &key_report {
+        Some(report) => {
+            if !report.stored.is_empty() {
+                eprintln!(
+                    "{} keys for {}",
+                    ui::accent("stored"),
+                    report.stored.join(", ")
+                );
+            }
+            if !report.kept.is_empty() {
+                eprintln!("kept the key already stored for {}", report.kept.join(", "));
+            }
+            if !report.not_imported.is_empty() {
+                eprintln!(
+                    "not copied (set by hand with `{} keys set`): {}",
+                    ui::invoked_as(),
+                    report.not_imported.join(", ")
+                );
+            }
+            if report.stored.is_empty() && report.kept.is_empty() && report.not_imported.is_empty()
+            {
+                eprintln!("no saved API keys in the file");
+            }
+        }
+        None if !key_names.is_empty() => eprintln!(
+            "the file also holds API keys for {}; add --keys to copy them",
+            key_names.join(", ")
+        ),
+        None => {}
+    }
+    Ok(())
+}
+
+/// "1 event", "7 events".
+fn counted(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
     }
 }
 
@@ -1317,6 +1512,7 @@ async fn run() -> anyhow::Result<()> {
             let kind_str = rec.target_kind.clone();
             let scope_str = format!("{} modules · resumed", rec.modules.len());
             let started = std::time::Instant::now();
+            let _hold = ui::live_panel_wanted("tab", stream).then(ui::LogHold::start);
             let handle = scanner.resume(sid).await?;
             drive_scan(
                 &scanner,
@@ -1726,6 +1922,24 @@ async fn run() -> anyhow::Result<()> {
                 ui::findings(&found);
             }
         }
+        Cmd::Import { source } => match source {
+            ImportSource::Spiderfoot {
+                path,
+                scans,
+                keys,
+                no_scans,
+                list,
+                json,
+            } => {
+                if cli.server.is_some() {
+                    anyhow::bail!(
+                        "import writes to the local database and key store, so it runs \
+                         where they are"
+                    );
+                }
+                import_spiderfoot(&cfg.database, path, scans, keys, no_scans, list, json).await?;
+            }
+        },
         Cmd::Export {
             scan_id,
             output,

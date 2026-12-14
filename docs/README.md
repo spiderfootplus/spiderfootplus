@@ -23,6 +23,7 @@ failed instead of hiding it.
 
 * [Installation](getting-started/installation.md)
 * [Quick start](getting-started/quickstart.md)
+* [Migrating from SpiderFoot](guides/migrating-from-spiderfoot.md)
 * [CLI reference](cli/reference.md)
 
 ## Extend it

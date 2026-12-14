@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.spiderfootplus/spiderfootplus",
+  "title": "Spiderfootplus",
+  "description": "OSINT and attack-surface scanning: run scans, read graded findings, see what changed since.",
+  "version": "0.14.0",
+  "websiteUrl": "https://spiderfootplus.com",
+  "repository": {
+    "url": "https://github.com/spiderfootplus/spiderfootplus",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/spiderfootplus/spiderfootplus:0.14.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "-v",
+          "value": "spiderfootplus-data:/data",
+          "description": "A named volume for the scan database, so scans are kept between sessions and `diff` has an earlier scan to compare with."
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "description": "Run the MCP server on stdio instead of the image's default, the web server."
+        }
+      ]
+    }
+  ]
+}

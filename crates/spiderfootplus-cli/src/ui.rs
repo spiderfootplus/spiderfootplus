@@ -34,6 +34,35 @@ pub fn hold_logs(on: bool) {
     }
 }
 
+/// Whether a scan's read-out will be the live panel: a terminal, the default
+/// tab output, no `--stream`, no `-q`.
+pub fn live_panel_wanted(output: &str, stream: bool) -> bool {
+    fancy() && output == "tab" && !stream && !quiet()
+}
+
+/// Hold log lines from before a scan starts. Modules warn while they are set
+/// up ("skipped: no API key set"), which happens as the scan starts and before
+/// the live panel exists; without this those lines land where the panel is
+/// about to draw. The panel's `finish` prints what was held; if the scan never
+/// gets that far, dropping this does.
+#[must_use]
+pub struct LogHold(());
+
+impl LogHold {
+    pub fn start() -> Self {
+        LIVE_ACTIVE.store(true, Ordering::Relaxed);
+        LogHold(())
+    }
+}
+
+impl Drop for LogHold {
+    fn drop(&mut self) {
+        if LIVE_ACTIVE.swap(false, Ordering::Relaxed) {
+            release_held_logs();
+        }
+    }
+}
+
 /// Log lines written while the live panel was up, printed once it is gone.
 static HELD_LOGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 static HELD_DROPPED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

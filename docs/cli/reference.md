@@ -144,6 +144,53 @@ exports in constant memory. `-o xlsx` is the exception: an Excel workbook
 (a summary, the findings and the events, each on a sheet) is built whole,
 needs `--out`, and holds the first million events of a larger scan.
 
+## import
+
+```sh
+spiderfootplus import spiderfoot --list             # what the file holds; imports nothing
+spiderfootplus import spiderfoot                    # every scan in ~/.spiderfoot/spiderfoot.db
+spiderfootplus import spiderfoot old.db --keys      # the scans, and the saved API keys
+spiderfootplus import spiderfoot --scan A1B2C3D4    # one scan, by SpiderFoot's ID or name
+spiderfootplus import spiderfoot --keys --no-scans  # only the keys
+```
+
+`import spiderfoot` copies the scans of a SpiderFoot 4 database
+(`spiderfoot.db`) into the local database. The file is only read, and
+nothing is written beside it. Without a path it reads
+`~/.spiderfoot/spiderfoot.db`, where SpiderFoot 4 keeps it. Stop SpiderFoot
+first, so that its last scan is whole in the file.
+
+Each scan keeps its name, target and times, the modules that found
+something (not the longer list SpiderFoot enabled), and every
+event: type, data, module, time, confidence, visibility, risk, the event it
+came from, and its false-positive mark. The scans then show up in `scans`,
+`show`, `tui`, `report`, `export`, `diff` and the web UI like any other.
+
+What differs from the file:
+
+- **Fewer events than rows.** SpiderFoot keeps one row for each module that
+  found a thing; here an address found by two modules is one event. The
+  command says how many repeated rows it merged.
+- **Findings are worked out again**, by Spiderfootplus's correlation rules.
+  SpiderFoot's own correlation results and its scan log are not copied.
+- **A scan that never ended** (SpiderFoot was stopped while it ran) is
+  imported as `ABORTED`.
+
+A scan that was imported before is left alone, so the command can be run
+again after SpiderFoot adds scans. Delete the imported copy first to import
+a scan afresh.
+
+`--keys` also copies the API keys saved in SpiderFoot's settings into the
+[encrypted key store](#keyed-sources), each under its module's name without
+`sfp_`. A module that already has a key here keeps it. Credentials in more
+than one part (a client ID with a secret, say) are named and not copied; set
+those with `keys set`. Keys are never printed, by `--list` either: it shows
+which modules have one.
+
+`--json` prints the result (or, with `--list`, the scans) as JSON. The
+command writes to the local database and key store, so it does not work with
+`--server`.
+
 ## try
 
 Run one module against one event — handy for checking a module or an API key.
