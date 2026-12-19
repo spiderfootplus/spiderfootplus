@@ -22,7 +22,7 @@ reqwest.workspace = true
 # Hash and encoding functions of the matcher expression language.
 sha2.workspace = true
 hex.workspace = true
-md-5 = "0.10"
+md-5 = "0.11"
 
 [dev-dependencies]
 # A seeded generator for the property tests.
