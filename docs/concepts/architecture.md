@@ -4,7 +4,7 @@ Spiderfootplus is a Rust workspace of small crates:
 
 | Crate | Responsibility |
 | --- | --- |
-| `spiderfootplus-core` | Event model and taxonomy, the async scan engine (de-dup, bounded concurrency, stop/pause/resume), SQLite storage, the HTTP client, the correlation engine, exports, and the provider register. |
+| `spiderfootplus-core` | Event model and taxonomy, the async scan engine (de-dup, bounded concurrency, stop/pause/resume), storage (SQLite, or PostgreSQL), the SpiderFoot database importer, the HTTP client, the correlation engine, exports, and the provider register. |
 | `spiderfootplus-modules` | Native Rust modules. |
 | `spiderfootplus-templates` | The template vulnerability scanner — its own YAML format plus an importer for public template sets. |
 | `spiderfootplus-api` | REST API (axum) + OpenAPI spec + the embedded web UI. |

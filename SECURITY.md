@@ -7,8 +7,8 @@ latest released minor version.
 
 | Version | Supported |
 | --- | --- |
-| 0.5.x | ✅ |
-| < 0.5 | ❌ |
+| 0.14.x | ✅ |
+| < 0.14 | ❌ |
 
 ## Reporting a vulnerability
 

@@ -30,7 +30,7 @@ every link, script default and badge.
 | `data/event_types.json` | the event taxonomy; every type a module watches or emits must be here |
 | `modules/legacy`, `modules/shim` | legacy Python modules and the bridge shim |
 | `docs/` | user and contributor docs (index in `docs/SUMMARY.md`) |
-| `scripts/` | release install scripts (`install.sh`, `install.ps1`), `package.sh`, the Docker images' entry point (`docker-entrypoint.sh`) and their smoke test (`image-smoke.sh`) |
+| `scripts/` | release install scripts (`install.sh`, `install.ps1`), `package.sh`, `package-managers.py` (Homebrew, Scoop, winget, AUR), `vendor-crate-data.py`, the Docker images' entry point (`docker-entrypoint.sh`) and their smoke test (`image-smoke.sh`), the SpiderFoot benchmark (`benchmark/`), the README's terminal demo (`demo/`) and `legacy-port-checklist.py` |
 | `Dockerfile`, `Dockerfile.legacy`, `compose.yaml`, `render.yaml`, `fly.toml`, `railway.json` | the images and the files that deploy them; explained in `docs/guides/deploying.md` |
 
 ## Build and test
@@ -54,7 +54,9 @@ smoke-tests both macOS targets. CI also runs:
   add a default dependency whose `rust-version` is above 1.89.
 - **legacy**: `pip install -r modules/requirements.txt`, then
   `cargo build -p spiderfootplus --features legacy --locked`, a smoke run of
-  `spiderfootplus --legacy modules/legacy modules`, and the bridge's tests:
+  `spiderfootplus --legacy modules/legacy modules`, the offline checks of
+  ported legacy modules (`python -I modules/tests/legacy_ports.py modules`),
+  and the bridge's tests:
   `python -I modules/tests/test_bridge.py modules` and
   `cargo test -p spiderfootplus-python --features legacy --locked`. pyo3 0.30
   needs Rust 1.85+, below the workspace floor.
@@ -70,6 +72,11 @@ smoke-tests both macOS targets. CI also runs:
   crates/spiderfootplus-api/tests/ui/smoke.mjs --require`, which opens every
   page in headless Chrome against a freshly built binary and fails on a
   script error.
+- **sdks**: `python sdks/check_routes.py` (every route in `openapi.yaml`
+  has a method in both SDKs), the benchmark script's tests
+  (`python -I scripts/benchmark/test_bench.py`), then each SDK's own tests
+  (`python -m unittest discover -s tests` in `sdks/python`, `npm ci && npm
+  test` in `sdks/typescript`).
 - **coverage**: `cargo llvm-cov` over the workspace, written to the job
   summary. A report, not a gate.
 - **postgres**: `cargo test --workspace --locked` again with

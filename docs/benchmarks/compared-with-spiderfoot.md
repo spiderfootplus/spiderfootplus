@@ -27,15 +27,17 @@ SpiderFoot or with Intel 471.
 | In a pipeline | output formats | exit codes, SARIF, a GitHub Action |
 | Proxy | SOCKS and Tor settings | `--proxy`, `--tor`, and `--strict` to drop what would bypass them |
 
-## Speed, measured once
+## Speed, measured on a few targets
 
 On one small target behind Cloudflare, with the passive use case and no API
 keys, SpiderFoot took 18.5 minutes and Spiderfootplus 41 seconds. Both
 found the same four addresses. Most of the difference in output is
-SpiderFoot following the other sites on Cloudflare's shared addresses.
+SpiderFoot following the other sites on Cloudflare's shared addresses. A
+second run on three targets gave 10 to 14 minutes a target for SpiderFoot
+and 29 to 91 seconds for Spiderfootplus.
 
-That is one run on one target. [The benchmark](spiderfoot.md) has the
-set-up, the limits and a script to repeat it on targets of your own.
+That is a handful of runs on small targets. [The benchmark](spiderfoot.md)
+has the set-up, the limits and a script to repeat it on targets of your own.
 
 ## When SpiderFoot is still the better choice
 

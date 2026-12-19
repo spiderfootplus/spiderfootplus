@@ -233,9 +233,17 @@ use; scans go to one database in your data folder), or use
 | GET | `/api/rules` | correlation rules with their descriptions |
 | GET | `/api/keys` | modules that take an API key, and whether each has one (never the key) |
 | PUT, DELETE | `/api/keys/:module` | store `{ "key": "…" }` in the encrypted key store, or remove it |
-| GET | `/api/scans/:id/export?format=json\|csv\|gexf` | export the scan |
+| GET | `/api/scans/:id/export?format=json\|csv\|gexf\|sarif\|xlsx` | export the scan |
 | GET | `/api/scans/:id/stream` | server-sent events while running |
 | POST | `/api/scans/:id/stop` `/pause` `/resume` | control |
+| DELETE | `/api/scans/:id` | delete a scan |
+| PUT | `/api/scans/:id/false-positives` | mark or unmark events as false positives |
+| GET | `/api/scans/:id/stats`, `/api/scans/:id/logs` | per-module counts and timings / the scan's log |
+| GET, POST | `/api/tokens`, DELETE `/api/tokens/:id` | named API tokens, each with a role (read-only, operator, full) |
+| GET, POST | `/api/monitors` | recurring scans with alerts |
+| GET | `/healthz` | `ok`, without a token, for a platform's health check |
+
+The full list is in the OpenAPI document (`GET /api/openapi.json`).
 
 </details>
 

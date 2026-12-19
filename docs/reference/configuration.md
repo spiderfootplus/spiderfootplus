@@ -72,6 +72,8 @@ http_timeout_secs: 20
 per_host_limit: 4               # HTTP requests in flight to one host, across all modules
 http_retries: 2                 # retries after a 429 or 503 (honours Retry-After)
 max_body_bytes: 10485760        # largest response body read; the rest is dropped
+user_agent: Spiderfootplus/<version>  # User-Agent for web requests (--user-agent)
+queue_depth: 10000              # events the bus holds before modules that emit wait
 proxy: socks5://127.0.0.1:9050  # optional; Tor is just a socks5 proxy
 legacy_modules_dir: modules/legacy
 

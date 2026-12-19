@@ -7,8 +7,8 @@ crypto address. Hundreds of modules query public sources, probe what they find
 and feed each other through a typed event bus until there is nothing left to
 discover. Correlation rules then turn the raw graph into findings.
 
-One binary. The terminal, the web UI and the REST API share the same engine and
-the same contract.
+One binary. The terminal, the web UI, the REST API and the MCP server share the
+same engine and the same contract.
 
 ## Why it exists
 

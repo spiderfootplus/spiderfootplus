@@ -19,7 +19,7 @@ adds it to your user PATH):
 irm https://github.com/spiderfootplus/spiderfootplus/releases/latest/download/install.ps1 | iex
 ```
 
-Set `SPIDERFOOTPLUS_VERSION=v0.5.0` to install a specific release, or
+Set `SPIDERFOOTPLUS_VERSION=v0.14.0` to install a specific release, or
 `SPIDERFOOTPLUS_INSTALL_DIR` to choose the folder.
 
 ### Check a download yourself

@@ -52,8 +52,9 @@ Please also:
 ## Writing a module
 
 Modules react only to event types — they never call each other. The contract and
-a minimal example are in the [README](README.md#project-layout) and the existing
-modules under `crates/spiderfootplus-modules/src/`. Every event type a module emits or
+a worked example are in [Add an integration](docs/guides/add-an-integration.md)
+and [Modules](docs/concepts/modules.md); the existing modules are under
+`crates/spiderfootplus-modules/src/`. Every event type a module emits or
 watches must exist in `data/event_types.json`. Register the module in
 `crates/spiderfootplus-modules/src/lib.rs`.
 
