@@ -1,4 +1,4 @@
-<img src="assets/brand/mark.svg" width="56" alt="Spiderfootplus mark">
+<img src="assets/brand/mark.svg" width="80" alt="Spiderfootplus mark">
 
 # Spiderfootplus
 

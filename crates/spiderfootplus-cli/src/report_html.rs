@@ -141,28 +141,29 @@ impl Nums {
     }
 }
 
-/// The Spiderfootplus mark: a corner web with one node on it. Drawn with
-/// currentColor so it takes the surrounding text colour in either theme.
-const MARK: &str =
-    "<path d=\"M29 55 L26.32 45 L19 37.68 L9 35\"/><path d=\"M49 55 L43.64 35 L29 20.36 L9 15\"/>\
-<line x1=\"9\" y1=\"55\" x2=\"55\" y2=\"55\"/><line x1=\"9\" y1=\"55\" x2=\"48.84\" y2=\"32\"/>\
-<line x1=\"9\" y1=\"55\" x2=\"32\" y2=\"15.16\"/><line x1=\"9\" y1=\"55\" x2=\"9\" y2=\"9\"/>\
-<circle cx=\"29\" cy=\"20.36\" r=\"6\" fill=\"currentColor\" stroke=\"none\"/>";
+/// The OSINTverse mark, the ring "O" with the "v" through it: the cut for small
+/// sizes. Every OSINTverse product carries it unchanged. The ring takes the
+/// surrounding text colour; the "v" is a grey that reads in either theme.
+const MARK_RING: &str = "M80.851 89.981 A50.5 50.5 0 1 1 99.032 62.087 \
+                         L96.261 63.687 L80.932 37.136 A33.5 33.5 0 1 0 72.235 75.057Z";
+const MARK_V: &str = "M49.148 24.677 L67.739 24.677 L97.135 75.594 L126.532 24.677 \
+                      L145.123 24.677 L101.635 100.000 L92.635 100.000Z";
 
 fn mark_svg(class: &str) -> String {
     format!(
-        "<svg class=\"{class}\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"currentColor\" \
-         stroke-width=\"3.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\">{MARK}</svg>"
+        "<svg class=\"{class}\" viewBox=\"-0.5 -0.5 145.62 101\" aria-hidden=\"true\">\
+         <path fill=\"currentColor\" d=\"{MARK_RING}\"/>\
+         <path fill=\"#808080\" d=\"{MARK_V}\"/></svg>"
     )
 }
 
 /// The mark as a data-URI favicon that follows the browser's light/dark setting.
 fn favicon() -> String {
     let svg = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='currentColor' \
-         stroke-width='4.4' stroke-linejoin='round' stroke-linecap='round'>\
-         <style>svg{{color:#16191d}}@media (prefers-color-scheme:dark){{svg{{color:#e3e7ec}}}}</style>{}</svg>",
-        MARK.replace('"', "'")
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='-0.5 -22.81 145.62 145.62'>\
+         <style>.o{{fill:#0a0a0a}}.v{{fill:#737373}}\
+         @media (prefers-color-scheme:dark){{.o{{fill:#fafafa}}.v{{fill:#8e8e8e}}}}</style>\
+         <path class='o' d='{MARK_RING}'/><path class='v' d='{MARK_V}'/></svg>"
     );
     let enc = svg
         .replace('%', "%25")
