@@ -208,5 +208,7 @@ renders pages from it, and the site redeploys daily, so:
 - **Numbers** on the site (modules, templates, rules, event types, detectors,
   latest release from `CHANGELOG.md`, MSRV from `Cargo.toml`) are read the
   same way; never type them into the site.
-- The mark is drawn twice: `assets/brand/mark.svg` here and the site's
-  `components/site-logo.tsx`. Change both together.
+- The mark is the OSINTverse one, the same on every OSINTverse product; never
+  draw this one a symbol of its own. It is drawn in `assets/brand/mark.svg`,
+  `static/index.html` and `static/ui/mark.svg` (web UI), `report_html.rs`
+  (reports), and the site's `components/site-logo.tsx`. Change them together.

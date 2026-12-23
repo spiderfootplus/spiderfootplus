@@ -43,7 +43,7 @@ a:hover{text-decoration-color:var(--ink)}
  background:var(--chrome);color:var(--chrome-ink);font:13px/1.2 var(--sans);
  padding-block:9px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .v-title{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden}
-.v-mark{width:18px;height:18px;flex:none;margin-right:2px}
+.v-mark{width:23px;height:16px;flex:none;margin-right:2px}
 .v-sep{color:var(--chrome-muted)}
 .v-grade,.v-conf{font-size:11.5px;padding:3px 6px;border:1px solid var(--chrome-muted);color:var(--chrome-ink);margin-left:6px}
 .v-conf{border-style:dashed;color:var(--chrome-muted)}
@@ -72,7 +72,7 @@ a:hover{text-decoration-color:var(--ink)}
 .cover-in{flex:1;display:flex;flex-direction:column;padding:64px 76px 56px}
 .cover-top{display:flex;justify-content:space-between;align-items:center}
 .brand{display:inline-flex;align-items:center;gap:11px}
-.cover-mark{width:34px;height:34px;flex:none}
+.cover-mark{width:46px;height:32px;flex:none}
 .wordmark{font:600 19px/1 var(--display);letter-spacing:.01em}
 .tlp{font:700 11.5px/1 var(--sans);letter-spacing:.06em;background:var(--tlp-bg);color:var(--tlp-fg);padding:5px 8px;outline:1px solid var(--rule)}
 .cover-title{margin-top:auto;padding-block:40px 56px}

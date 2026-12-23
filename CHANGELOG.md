@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- The web UI, its tab icon and the HTML reports carry the new OSINTverse mark.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added
