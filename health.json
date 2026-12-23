@@ -1,6 +1,6 @@
 {
   "version": "0.15.0",
-  "checked_at": "2026-12-22T11:46:51Z",
+  "checked_at": "2026-12-23T11:36:01Z",
   "results": [
     {
       "module": "abuseipdb",
@@ -15,7 +15,7 @@
       "input": "USERNAME octocat",
       "status": "ok",
       "events": 218,
-      "millis": 41847
+      "millis": 51500
     },
     {
       "module": "alienvault",
@@ -30,21 +30,22 @@
       "input": "DOMAIN_NAME spotify.com",
       "status": "ok",
       "events": 3,
-      "millis": 76
+      "millis": 2083
     },
     {
       "module": "archive_urls",
       "input": "DOMAIN_NAME example.com",
-      "status": "ok",
+      "status": "timeout",
       "events": 5,
-      "millis": 78634
+      "millis": 90002,
+      "detail": "no answer in 90s"
     },
     {
       "module": "asn_map",
       "input": "IP_ADDRESS 1.1.1.1",
       "status": "ok",
       "events": 3,
-      "millis": 778
+      "millis": 2783
     },
     {
       "module": "breach",
@@ -58,22 +59,22 @@
       "module": "cert_intel",
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
-      "events": 2,
-      "millis": 20060
+      "events": 1,
+      "millis": 5733
     },
     {
       "module": "certspotter",
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
       "events": 2,
-      "millis": 151
+      "millis": 294
     },
     {
       "module": "cloud_ranges",
       "input": "IP_ADDRESS 52.94.236.248",
       "status": "ok",
       "events": 1,
-      "millis": 153
+      "millis": 307
     },
     {
       "module": "cms_detect",
@@ -88,77 +89,77 @@
       "input": "USERNAME octocat",
       "status": "ok",
       "events": 9,
-      "millis": 750
+      "millis": 732
     },
     {
       "module": "cohost",
       "input": "IP_ADDRESS 9.9.9.9",
       "status": "ok",
       "events": 0,
-      "millis": 210
+      "millis": 243
     },
     {
       "module": "crtsh",
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
       "events": 2,
-      "millis": 28991
+      "millis": 5747
     },
     {
       "module": "crypto_address",
       "input": "BITCOIN_ADDRESS 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
       "status": "ok",
       "events": 2,
-      "millis": 196
+      "millis": 485
     },
     {
       "module": "cve_lookup",
       "input": "SOFTWARE_USED nginx 1.18.0",
       "status": "ok",
       "events": 6,
-      "millis": 13297
+      "millis": 13371
     },
     {
       "module": "darkweb_search",
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
       "events": 40,
-      "millis": 920
+      "millis": 1139
     },
     {
       "module": "dns_records",
       "input": "DOMAIN_NAME spiderfootplus.com",
       "status": "ok",
       "events": 10,
-      "millis": 36
+      "millis": 72
     },
     {
       "module": "dns_resolve",
       "input": "INTERNET_NAME spiderfootplus.com",
       "status": "ok",
       "events": 9,
-      "millis": 12
+      "millis": 13
     },
     {
       "module": "dns_srv",
       "input": "DOMAIN_NAME spiderfootplus.com",
       "status": "ok",
       "events": 0,
-      "millis": 66
+      "millis": 126
     },
     {
       "module": "duckduckgo",
       "input": "DOMAIN_NAME cloudflare.com",
       "status": "ok",
       "events": 7,
-      "millis": 187
+      "millis": 128
     },
     {
       "module": "email_check",
       "input": "EMAILADDR test@mailinator.com",
       "status": "ok",
       "events": 1,
-      "millis": 436
+      "millis": 483
     },
     {
       "module": "fullhunt",
@@ -173,28 +174,28 @@
       "input": "IP_ADDRESS 1.1.1.1",
       "status": "ok",
       "events": 2,
-      "millis": 50
+      "millis": 241
     },
     {
       "module": "gleif",
       "input": "COMPANY_NAME Cloudflare, Inc.",
       "status": "ok",
       "events": 3,
-      "millis": 756
+      "millis": 1264
     },
     {
       "module": "gravatar",
       "input": "EMAILADDR test@example.com",
       "status": "ok",
       "events": 0,
-      "millis": 203
+      "millis": 245
     },
     {
       "module": "http_probe",
       "input": "INTERNET_NAME spiderfootplus.com",
       "status": "ok",
       "events": 5,
-      "millis": 211
+      "millis": 425
     },
     {
       "module": "hunter",
@@ -209,7 +210,7 @@
       "input": "DOMAIN_NAME example.com",
       "status": "error",
       "events": 0,
-      "millis": 86,
+      "millis": 85,
       "detail": "Hudson Rock refused the request (HTTP 403): it needs a key it was not given, or it does not serve this address or automated clients"
     },
     {
@@ -217,21 +218,21 @@
       "input": "IP_ADDRESS 1.1.1.1",
       "status": "ok",
       "events": 10,
-      "millis": 609
+      "millis": 690
     },
     {
       "module": "ip_anonymity",
       "input": "IP_ADDRESS 1.1.1.1",
       "status": "ok",
       "events": 0,
-      "millis": 322
+      "millis": 689
     },
     {
       "module": "ip_blocklists",
       "input": "IP_ADDRESS 9.9.9.9",
       "status": "ok",
       "events": 0,
-      "millis": 979
+      "millis": 1365
     },
     {
       "module": "ip_noise",
@@ -246,7 +247,7 @@
       "input": "IP_ADDRESS 1.1.1.1",
       "status": "ok",
       "events": 2,
-      "millis": 195
+      "millis": 288
     },
     {
       "module": "leakix",
@@ -261,28 +262,28 @@
       "input": "DOMAIN_NAME spiderfootplus.com",
       "status": "ok",
       "events": 1,
-      "millis": 214
+      "millis": 414
     },
     {
       "module": "name_pivot",
       "input": "HUMAN_NAME Linus Torvalds",
       "status": "ok",
       "events": 10,
-      "millis": 977
+      "millis": 949
     },
     {
       "module": "netblock_hosts",
       "input": "BGP_AS_OWNER 112",
       "status": "ok",
       "events": 512,
-      "millis": 192
+      "millis": 5211
     },
     {
       "module": "passive_dns",
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
       "events": 27,
-      "millis": 1146
+      "millis": 1517
     },
     {
       "module": "projectdiscovery",
@@ -297,14 +298,14 @@
       "input": "IP_ADDRESS 1.1.1.1",
       "status": "ok",
       "events": 0,
-      "millis": 272
+      "millis": 347
     },
     {
       "module": "reputation",
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
       "events": 0,
-      "millis": 655
+      "millis": 1086
     },
     {
       "module": "scandb_pivot",
@@ -335,28 +336,28 @@
       "input": "IP_ADDRESS 9.9.9.9",
       "status": "ok",
       "events": 0,
-      "millis": 232
+      "millis": 332
     },
     {
       "module": "tech_detect",
       "input": "LINKED_URL_INTERNAL https://spiderfootplus.com/",
       "status": "ok",
       "events": 3,
-      "millis": 45
+      "millis": 198
     },
     {
       "module": "tls_cert",
       "input": "INTERNET_NAME spiderfootplus.com",
       "status": "ok",
       "events": 4,
-      "millis": 7
+      "millis": 21
     },
     {
       "module": "urlscan",
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
       "events": 1,
-      "millis": 2023
+      "millis": 745
     },
     {
       "module": "virustotal",
@@ -371,14 +372,14 @@
       "input": "DOMAIN_NAME example.com",
       "status": "ok",
       "events": 2,
-      "millis": 157
+      "millis": 134
     },
     {
       "module": "wikipedia_edits",
       "input": "IP_ADDRESS 143.231.249.141",
       "status": "ok",
       "events": 25,
-      "millis": 71
+      "millis": 147
     }
   ]
 }
